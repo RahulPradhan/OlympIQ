@@ -12,12 +12,13 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
-    "vite": "latest",
+    "concurrently": "latest",
+    "cors": "latest",
+    "express": "latest",
+    "jspdf": "^4.2.1",
     "react": "latest",
     "react-dom": "latest",
-    "xlsx": "latest",
-    "express": "latest",
-    "cors": "latest",
-    "concurrently": "latest"
+    "vite": "latest",
+    "xlsx": "latest"
   }
 }

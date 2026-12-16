@@ -2,7 +2,30 @@ import { useEffect, useRef, useState } from 'react';
 import './dashboard.css';
 import pencilFlight from './assets/flying-pencil-kids-transparent.webp';
 import pencilFlightLight from './assets/flying-pencil-kids-light.webp';
-import olympiaBeeLogo from './assets/logo.png';
+import olympIqLogo from './assets/logo.png';
+import { downloadResultPdf, preloadLogoDataUrl } from './resultPdf.js';
+import {
+  MembershipSummaryCard,
+  PremiumUpgradeGate,
+  SubscriptionPlansPage,
+  PaymentHistoryModal,
+  AdminSubscriptionModal
+} from './SubscriptionViews.jsx';
+import { AdminPortal } from './AdminPortal.jsx';
+
+function nextOptionAnswerValue(currentValue, letter, questionType) {
+  if (questionType === 'multi_mcq') {
+    const set = new Set(String(currentValue || '').split(',').map(s => s.trim()).filter(Boolean));
+    if (set.has(letter)) set.delete(letter);
+    else set.add(letter);
+    return Array.from(set).sort().join(',');
+  }
+  return letter;
+}
+
+function isLetterSelected(answerValue, letter) {
+  return String(answerValue || '').split(',').map(s => s.trim()).includes(letter);
+}
 
 
 const API = import.meta.env.DEV ? '/api' : 'https://olympiabee.onrender.com/api';
@@ -11,6 +34,1389 @@ const CLASS_LOAD_MAX_ATTEMPTS = 3;
 const HEADER_IDLE_REVEAL_MS = 2200;
 const RAINBOW_HOVER_SELECTOR = '.auth-layout, .content, .landing-card, .guest-selection, .guest-page .question-card, .guest-page .result-card';
 const CONFETTI_COLORS = ['#e85d4a', '#f4c542', '#4b9fe1', '#49b583', '#cf4e88', '#8e6bd1', '#f18b3b'];
+const DEFAULT_PERFORMANCE_CONFIG = {
+  examNameTemplate: '{subject} Exam',
+  thresholds: [
+    { minPercentage: 90, label: 'Excellent', message: 'Wonderful work! You showed an amazing understanding of this topic.' },
+    { minPercentage: 75, label: 'Very Good', message: 'Great job! Your focus and effort really paid off.' },
+    { minPercentage: 60, label: 'Good', message: 'Nice work! You are doing well and learning steadily.' },
+    { minPercentage: 40, label: 'Keep Practicing', message: 'Good try! A little more practice will make this even easier.' },
+    { minPercentage: 0, label: 'Needs More Practice', message: 'Great effort for trying! Every practice helps you learn and grow.' }
+  ]
+};
+
+function formatDuration(totalSeconds) {
+  if (totalSeconds === null || totalSeconds === undefined) return 'Not recorded';
+  const parsed = Number(totalSeconds);
+  if (!Number.isFinite(parsed) || parsed < 0) return 'Not recorded';
+  const secs = Math.round(parsed);
+  const hours = Math.floor(secs / 3600);
+  const mins = Math.floor((secs % 3600) / 60);
+  const rem = secs % 60;
+  if (hours > 0) return `${hours}h ${mins}m ${rem}s`;
+  if (mins > 0) return `${mins}m ${rem}s`;
+  return `${rem}s`;
+}
+
+function formatAverageSeconds(seconds) {
+  if (seconds === null || seconds === undefined) return 'Not recorded';
+  const parsed = Number(seconds);
+  if (!Number.isFinite(parsed) || parsed < 0) return 'Not recorded';
+  if (parsed < 60) {
+    const rounded = Number(parsed.toFixed(1));
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}s`;
+  }
+  return formatDuration(Math.round(parsed));
+}
+
+function buildFallbackAnalytics(result, fallback = {}) {
+  if (result?.analytics) return result.analytics;
+  if (!result) return null;
+  const totalQuestions = Number(result.totalQuestions ?? fallback.totalQuestions ?? 0);
+  const attempted = Number(result.attempted ?? 0);
+  const correct = Number(result.correct ?? 0);
+  const wrong = Number(result.wrong ?? Math.max(0, attempted - correct));
+  const unattempted = Number(result.unattempted ?? Math.max(0, totalQuestions - attempted));
+  const marksObtained = Number(result.marksObtained ?? 0);
+  const totalMarks = Number(result.totalMarks ?? 0);
+  const overallPercentage = Number(result.percentage ?? (totalMarks ? (marksObtained / totalMarks) * 100 : 0));
+  const accuracy = attempted > 0 ? Number(((correct / attempted) * 100).toFixed(1)) : 0;
+  const correctAnswerRate = totalQuestions > 0 ? Number(((correct / totalQuestions) * 100).toFixed(1)) : 0;
+  const timeSeconds = result.timeTakenSeconds ?? fallback.timeTakenSeconds;
+  const avgTimePerQuestionSeconds = Number.isFinite(Number(timeSeconds)) && Number(timeSeconds) >= 0 && totalQuestions > 0
+    ? Number((Number(timeSeconds) / totalQuestions).toFixed(1))
+    : null;
+  const subjectName = String(result.subject || fallback.subject || '').trim();
+  const subjectPerformance = subjectName ? [{
+    name: subjectName,
+    totalQuestions,
+    attempted,
+    correct,
+    wrong,
+    unattempted,
+    marksObtained,
+    totalMarks,
+    percentage: Number(overallPercentage.toFixed(1)),
+    accuracy,
+    correctAnswerRate
+  }] : [];
+  return {
+    overallPercentage: Number(overallPercentage.toFixed(1)),
+    accuracy,
+    correctAnswerRate,
+    avgTimePerQuestionSeconds,
+    avgTimePerQuestion: formatAverageSeconds(avgTimePerQuestionSeconds),
+    totalQuestions,
+    attempted,
+    correct,
+    wrong,
+    unattempted,
+    marksObtained,
+    totalMarks,
+    subjectPerformance,
+    chapterPerformance: []
+  };
+}
+
+function formatTestDate(submittedAt, preformatted) {
+  if (preformatted) return preformatted;
+  const date = submittedAt ? new Date(submittedAt) : new Date();
+  if (Number.isNaN(date.getTime())) return 'Today';
+  return new Intl.DateTimeFormat('en-IN', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).format(date);
+}
+
+function resolvePerformance(percentage, config = DEFAULT_PERFORMANCE_CONFIG) {
+  const list = Array.isArray(config?.thresholds) && config.thresholds.length
+    ? [...config.thresholds].sort((a, b) => Number(b.minPercentage) - Number(a.minPercentage))
+    : DEFAULT_PERFORMANCE_CONFIG.thresholds;
+  const match = list.find(item => Number(percentage) >= Number(item.minPercentage)) || list[list.length - 1];
+  return {
+    label: match?.label || 'Keep Practicing',
+    message: match?.message || 'Great effort for trying! Every practice helps you learn and grow.'
+  };
+}
+
+function performanceTone(percentage) {
+  if (percentage >= 90) return 'excellent';
+  if (percentage >= 75) return 'very-good';
+  if (percentage >= 60) return 'good';
+  if (percentage >= 40) return 'practice';
+  return 'growing';
+}
+
+function useModalEscape(open, onClose, disabled = false) {
+  useEffect(() => {
+    if (!open || disabled) return;
+    const handleKey = event => {
+      if (event.key === 'Escape') onClose?.();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [open, onClose, disabled]);
+}
+
+function useExamCountdown({ active, remainingSeconds, deadlineRef, onExpire }) {
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+
+  useEffect(() => {
+    if (!active) return;
+    if (deadlineRef.current === null) {
+      deadlineRef.current = Date.now() + remainingSeconds * 1000;
+    }
+    const tick = () => {
+      const remainingMs = deadlineRef.current - Date.now();
+      if (remainingMs <= 0) {
+        onExpireRef.current?.();
+        return true;
+      }
+      const nextSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+      onExpireRef.current?.({ tickSeconds: nextSeconds });
+      return false;
+    };
+    if (tick()) return;
+    const interval = setInterval(() => {
+      if (tick()) clearInterval(interval);
+    }, 250);
+    return () => clearInterval(interval);
+  }, [active]);
+}
+
+function AppFooter({ onOpenAdmin, onOpenAdminSubscriptions, onOpenAdminPortal }) {
+  return <footer>
+    <span style={{ fontWeight: 'bold' }}>OlympIQ</span> · STUDENT EXAMINATION PORTAL
+    {onOpenAdminPortal && <> · <button type="button" className="footer-admin-link" onClick={onOpenAdminPortal}>Admin Console</button></>}
+    {onOpenAdmin && <> · <button type="button" className="footer-admin-link" onClick={onOpenAdmin}>Admin Settings</button></>}
+    {onOpenAdminSubscriptions && <> · <button type="button" className="footer-admin-link" onClick={onOpenAdminSubscriptions}>Admin Subscriptions</button></>}
+  </footer>;
+}
+
+function InlineLoader({ text = 'Loading…' }) {
+  return <div className="inline-loader" role="status" aria-live="polite">
+    <span className="loading-spinner sm" aria-hidden="true" />
+    <span>{text}</span>
+  </div>;
+}
+
+function DataLoaderCard({ title = 'Loading…', subtitle = 'Please wait while we fetch your latest data.' }) {
+  return <div className="data-loader-card" role="status" aria-live="polite">
+    <div className="data-loader-head">
+      <span className="loading-spinner md" aria-hidden="true" />
+      <div>
+        <strong>{title}</strong>
+        <span>{subtitle}</span>
+      </div>
+    </div>
+    <div className="loader-skeleton-grid" aria-hidden="true">
+      {[0, 1, 2].map(idx => (
+        <div className="loader-skeleton-card" key={idx}>
+          <span className="skeleton-bar w-40" />
+          <span className="skeleton-bar h-lg w-85" />
+          <span className="skeleton-bar w-65" />
+        </div>
+      ))}
+    </div>
+  </div>;
+}
+
+function ActionLoaderOverlay({ open, title = 'Loading…', subtitle = 'Please wait a moment…' }) {
+  if (!open) return null;
+  return <div className="action-loader-overlay" role="status" aria-live="assertive" aria-busy="true">
+    <div className="action-loader-box">
+      <span className="loading-spinner md" aria-hidden="true" />
+      <div>
+        <strong>{title}</strong>
+        <span>{subtitle}</span>
+      </div>
+    </div>
+  </div>;
+}
+
+function ResultSummaryCard({ result, fallback = {}, performanceConfig = DEFAULT_PERFORMANCE_CONFIG }) {
+  const percentage = Number(result?.percentage ?? 0);
+  const resolved = resolvePerformance(percentage, performanceConfig);
+  const performanceLabel = result?.performanceLabel || resolved.label;
+  const performanceMessage = result?.performanceMessage || resolved.message;
+  const tone = performanceTone(percentage);
+
+  const studentName = result?.studentName || fallback.studentName || 'Student';
+  const subject = result?.subject || fallback.subject || '—';
+  const classValue = result?.classNumber ?? fallback.classNumber;
+  const classLabel = classValue ? `Class ${classValue}` : '—';
+  const examName = result?.examName || fallback.examName || (subject !== '—' ? `${subject} Exam` : 'Exam');
+  const testDate = formatTestDate(result?.submittedAt, result?.testDate);
+  const marksObtained = result?.marksObtained ?? 0;
+  const totalMarks = result?.totalMarks ?? 0;
+  const correct = result?.correct ?? 0;
+  const attempted = result?.attempted ?? 0;
+  const totalQuestions = result?.totalQuestions ?? fallback.totalQuestions ?? attempted;
+  const wrong = result?.wrong ?? Math.max(0, attempted - correct);
+  const unattempted = result?.unattempted ?? Math.max(0, totalQuestions - attempted);
+  const timeTaken = result?.timeTaken || formatDuration(result?.timeTakenSeconds ?? fallback.timeTakenSeconds);
+
+  const examDetails = [
+    { label: 'Student Name', value: studentName },
+    { label: 'Exam Name', value: examName },
+    { label: 'Class', value: classLabel },
+    { label: 'Subject', value: subject },
+    { label: 'Test Date', value: testDate },
+    { label: 'Time Taken', value: timeTaken }
+  ];
+
+  const breakdownItems = [
+    { label: 'Marks Obtained', value: marksObtained, tone: 'accent' },
+    { label: 'Total Marks', value: totalMarks },
+    { label: 'Percentage', value: `${percentage}%`, tone: 'accent' },
+    { label: 'Correct Answers', value: correct, tone: 'positive' },
+    { label: 'Wrong Answers', value: wrong, tone: 'warm' },
+    { label: 'Unattempted Questions', value: unattempted, tone: 'neutral' },
+    { label: 'Total Attempted Questions', value: attempted }
+  ];
+
+  return <div className="result-card result-summary-card">
+    <div className="result-hero">
+      <div className={`grade result-performance-badge tone-${tone}`}>{performanceLabel}</div>
+      <p className="result-performance-message">{performanceMessage}</p>
+      <div className="score">{marksObtained}<span> / {totalMarks}</span></div>
+      <div className="result-score-subrow">
+        <span className="muted result-score-caption">Marks Obtained out of Total Marks</span>
+        <span className={`result-percent-pill tone-${tone}`}>{percentage}% Score</span>
+      </div>
+    </div>
+
+    <div className="result-section">
+      <div className="result-section-title">Exam Details</div>
+      <div className="result-meta-grid">
+        {examDetails.map(item => <div className="result-meta-item" key={item.label}>
+          <span>{item.label}</span>
+          <strong>{item.value}</strong>
+        </div>)}
+      </div>
+    </div>
+
+    <div className="result-section">
+      <div className="result-section-title">Score &amp; Question Summary</div>
+      <div className="result-breakdown-grid">
+        {breakdownItems.map(item => <div className={`result-breakdown-item${item.tone ? ` is-${item.tone}` : ''}`} key={item.label}>
+          <strong>{item.value}</strong>
+          <span>{item.label}</span>
+        </div>)}
+      </div>
+    </div>
+  </div>;
+}
+
+function BreakdownProgressList({ title, items }) {
+  if (!Array.isArray(items) || !items.length) return null;
+  return <div className="analytics-group">
+    <div className="analytics-group-head">
+      <h3>{title}</h3>
+      <span>{items.length} {items.length === 1 ? 'area' : 'areas'}</span>
+    </div>
+    <div className="analytics-bars-list">
+      {items.map(item => {
+        const pct = Math.max(0, Math.min(100, Number(item.percentage ?? 0)));
+        const barTone = pct >= 75 ? 'is-high' : pct >= 50 ? 'is-mid' : 'is-practice';
+        return <div className="analytics-bar-row" key={item.name}>
+          <div className="analytics-bar-top">
+            <div className="analytics-bar-name">
+              <strong>{item.name}</strong>
+              {item.exams ? <small>{item.exams} {item.exams === 1 ? 'exam' : 'exams'}</small> : null}
+            </div>
+            <div className="analytics-bar-values">
+              <span>{item.marksObtained} / {item.totalMarks} marks</span>
+              <strong>{pct}%</strong>
+            </div>
+          </div>
+          <div className="analytics-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${item.name} score percentage`}>
+            <div className={`analytics-fill ${barTone}`} style={{ width: `${pct}%` }} />
+          </div>
+          <div className="analytics-bar-meta">
+            <span>Accuracy: <strong>{item.accuracy}%</strong></span>
+            <span>Correct Rate: <strong>{item.correctAnswerRate}%</strong></span>
+            <span>{item.correct}/{item.totalQuestions} correct</span>
+          </div>
+        </div>;
+      })}
+    </div>
+  </div>;
+}
+
+function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance insights' }) {
+  if (!analytics) return null;
+
+  const overallPct = Math.max(0, Math.min(100, Number(analytics.overallPercentage ?? 0)));
+  const accuracy = Math.max(0, Math.min(100, Number(analytics.accuracy ?? 0)));
+  const correctRate = Math.max(0, Math.min(100, Number(analytics.correctAnswerRate ?? 0)));
+  const totalQ = Number(analytics.totalQuestions ?? 0);
+  const correct = Number(analytics.correct ?? 0);
+  const wrong = Number(analytics.wrong ?? 0);
+  const unattempted = Number(analytics.unattempted ?? 0);
+  const attempted = Number(analytics.attempted ?? 0);
+  const avgTime = analytics.avgTimePerQuestion || formatAverageSeconds(analytics.avgTimePerQuestionSeconds);
+
+  const ringRadius = 38;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - overallPct / 100);
+
+  const correctShare = totalQ > 0 ? (correct / totalQ) * 100 : 0;
+  const wrongShare = totalQ > 0 ? (wrong / totalQ) * 100 : 0;
+  const unattemptedShare = totalQ > 0 ? Math.max(0, 100 - correctShare - wrongShare) : 0;
+
+  const subjectItems = Array.isArray(analytics.subjectPerformance)
+    ? analytics.subjectPerformance.filter(item => item && String(item.name || '').trim())
+    : [];
+  const chapterItems = Array.isArray(analytics.chapterPerformance)
+    ? analytics.chapterPerformance.filter(item => item && String(item.name || '').trim())
+    : [];
+
+  return <section className="performance-analytics" aria-label="Performance Analysis">
+    <div className="analytics-header">
+      <div>
+        <div className="eyebrow">PERFORMANCE ANALYSIS</div>
+        <h2>How you performed</h2>
+      </div>
+      <span className="analytics-subtitle">{subtitle}</span>
+    </div>
+
+    <div className="analytics-kpi-grid">
+      <div className="analytics-kpi-card analytics-ring-card">
+        <div className="analytics-ring-wrap" role="img" aria-label={`Overall score ${overallPct} percent, ${analytics.marksObtained ?? 0} out of ${analytics.totalMarks ?? 0} marks`}>
+          <svg className="analytics-ring" viewBox="0 0 96 96" aria-hidden="true">
+            <circle className="analytics-ring-bg" cx="48" cy="48" r={ringRadius} />
+            <circle
+              className="analytics-ring-value"
+              cx="48"
+              cy="48"
+              r={ringRadius}
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={ringOffset}
+            />
+          </svg>
+          <span className="analytics-ring-center" aria-hidden="true">{overallPct}%</span>
+        </div>
+        <div className="analytics-kpi-text">
+          <span>Overall Percentage</span>
+          <strong>{analytics.marksObtained ?? 0} / {analytics.totalMarks ?? 0} marks</strong>
+        </div>
+      </div>
+
+      <div className="analytics-kpi-card">
+        <div className="analytics-kpi-top">
+          <span>Accuracy</span>
+          <strong>{accuracy}%</strong>
+        </div>
+        <div className="analytics-track" role="progressbar" aria-valuenow={accuracy} aria-valuemin={0} aria-valuemax={100} aria-label="Accuracy percentage">
+          <div className={`analytics-fill is-high`} style={{ width: `${accuracy}%` }} />
+        </div>
+        <small>{correct} of {attempted} attempted correct</small>
+      </div>
+
+      <div className="analytics-kpi-card">
+        <div className="analytics-kpi-top">
+          <span>Correct Answer Rate</span>
+          <strong>{correctRate}%</strong>
+        </div>
+        <div className="analytics-track" role="progressbar" aria-valuenow={correctRate} aria-valuemin={0} aria-valuemax={100} aria-label="Correct answer rate percentage">
+          <div className="analytics-fill is-accent" style={{ width: `${correctRate}%` }} />
+        </div>
+        <small>{correct} of {totalQ} total questions</small>
+      </div>
+
+      <div className="analytics-kpi-card">
+        <div className="analytics-kpi-top">
+          <span>Average Time Per Question</span>
+          <strong>{avgTime}</strong>
+        </div>
+        <div className="analytics-time-meter">
+          <span className="analytics-time-dot" aria-hidden="true">◷</span>
+          <span>{analytics.avgTimePerQuestionSeconds !== null && analytics.avgTimePerQuestionSeconds !== undefined
+            ? `Across ${totalQ} ${totalQ === 1 ? 'question' : 'questions'}`
+            : 'Timing data not available'}</span>
+        </div>
+      </div>
+    </div>
+
+    {totalQ > 0 && <div className="analytics-distribution-card">
+      <div className="analytics-distribution-head">
+        <h3>Question Outcome Breakdown</h3>
+        <span>{totalQ} {totalQ === 1 ? 'question' : 'questions'}</span>
+      </div>
+      <div className="analytics-stacked-bar" role="img" aria-label={`${correct} correct, ${wrong} wrong, ${unattempted} unattempted out of ${totalQ} questions`}>
+        {correct > 0 && <div className="stacked-seg is-correct" style={{ width: `${correctShare}%` }} title={`Correct: ${correct}`} />}
+        {wrong > 0 && <div className="stacked-seg is-wrong" style={{ width: `${wrongShare}%` }} title={`Wrong: ${wrong}`} />}
+        {unattempted > 0 && <div className="stacked-seg is-unattempted" style={{ width: `${unattemptedShare}%` }} title={`Unattempted: ${unattempted}`} />}
+      </div>
+      <div className="analytics-legend">
+        <span className="legend-item"><i className="dot is-correct" /> Correct: <strong>{correct}</strong> ({correctShare.toFixed(0)}%)</span>
+        <span className="legend-item"><i className="dot is-wrong" /> Wrong: <strong>{wrong}</strong> ({wrongShare.toFixed(0)}%)</span>
+        <span className="legend-item"><i className="dot is-unattempted" /> Unattempted: <strong>{unattempted}</strong> ({unattemptedShare.toFixed(0)}%)</span>
+      </div>
+    </div>}
+
+    {(subjectItems.length > 0 || chapterItems.length > 0) && <div className="analytics-groups">
+      <BreakdownProgressList title="Subject-wise Performance" items={subjectItems} />
+      {chapterItems.length > 0 && <BreakdownProgressList title="Chapter-wise Performance" items={chapterItems} />}
+    </div>}
+  </section>;
+}
+
+function AnswerReviewSection({ review, bookmarkedIds, onToggleBookmark, reviewCommand, emptyFallbackMessage }) {
+  const [filter, setFilter] = useState('all');
+  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+
+  const items = (review || []).map((item, idx) => {
+    const status = item.status || (item.yourAnswer === 'Not answered' || item.yourAnswer === 'Not attempted' ? 'unattempted' : 'incorrect');
+    const statusLabel = item.statusLabel || (status === 'correct' ? 'Correct' : status === 'incorrect' ? 'Incorrect' : 'Unattempted');
+    return {
+      key: String(item.questionId ?? item.questionNumber ?? idx + 1),
+      questionId: String(item.questionId ?? item.questionNumber ?? idx + 1),
+      questionNumber: item.questionNumber ?? idx + 1,
+      question: item.question,
+      options: item.options || null,
+      selectedOption: item.selectedOption || null,
+      correctOption: item.correctOption || null,
+      yourAnswer: item.yourAnswer || 'Not attempted',
+      correctAnswer: item.correctAnswer || '',
+      status,
+      statusLabel,
+      explanation: item.explanation || (item.correctAnswer ? `The correct answer is ${item.correctAnswer}.` : 'Review the correct option above.'),
+      marksAwarded: item.marksAwarded ?? 0,
+      maxMarks: item.maxMarks ?? 1
+    };
+  });
+
+  useEffect(() => {
+    setFilter('all');
+    setExpandedKeys(new Set(items.map(item => item.key)));
+  }, [review]);
+
+  useEffect(() => {
+    if (!reviewCommand?.seq) return;
+    setFilter(reviewCommand.filter || 'all');
+    if (reviewCommand.expandAll) {
+      setExpandedKeys(new Set(items.map(item => item.key)));
+    }
+  }, [reviewCommand]);
+
+  if (!items.length) {
+    if (!emptyFallbackMessage) return null;
+    return <section id="answer-review-section" className="answer-review" aria-label="Detailed Answer Review">
+      <div className="review-header">
+        <div>
+          <div className="eyebrow">DETAILED ANSWER REVIEW</div>
+          <h2>Question-by-question breakdown</h2>
+        </div>
+      </div>
+      <div className="empty review-empty">{emptyFallbackMessage}</div>
+    </section>;
+  }
+
+  const isBookmarked = id => Boolean(bookmarkedIds && bookmarkedIds.has(String(id)));
+
+  const counts = {
+    all: items.length,
+    correct: items.filter(item => item.status === 'correct').length,
+    incorrect: items.filter(item => item.status === 'incorrect').length,
+    unattempted: items.filter(item => item.status === 'unattempted').length,
+    bookmarked: items.filter(item => isBookmarked(item.questionId)).length
+  };
+
+  const filters = [
+    { id: 'all', label: 'All Questions', count: counts.all },
+    { id: 'correct', label: 'Correct Answers', count: counts.correct },
+    { id: 'incorrect', label: 'Incorrect Answers', count: counts.incorrect },
+    { id: 'unattempted', label: 'Unattempted Questions', count: counts.unattempted },
+    ...(bookmarkedIds ? [{ id: 'bookmarked', label: 'Bookmarked', count: counts.bookmarked }] : [])
+  ];
+
+  const filteredItems = filter === 'all'
+    ? items
+    : filter === 'bookmarked'
+      ? items.filter(item => isBookmarked(item.questionId))
+      : items.filter(item => item.status === filter);
+  const allFilteredExpanded = filteredItems.length > 0 && filteredItems.every(item => expandedKeys.has(item.key));
+
+  function toggleQuestion(key) {
+    setExpandedKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleAllFiltered() {
+    setExpandedKeys(prev => {
+      const next = new Set(prev);
+      if (allFilteredExpanded) filteredItems.forEach(item => next.delete(item.key));
+      else filteredItems.forEach(item => next.add(item.key));
+      return next;
+    });
+  }
+
+  const emptyFilterMessages = {
+    correct: 'No correct answers in this attempt yet — reviewing the questions below will help!',
+    incorrect: 'No incorrect answers — awesome job!',
+    unattempted: 'You attempted every question!',
+    bookmarked: 'No bookmarked questions in this exam yet. Click ☆ Bookmark on any question to save it.'
+  };
+
+  return <section id="answer-review-section" className="answer-review" aria-label="Detailed Answer Review">
+    <div className="review-header">
+      <div>
+        <div className="eyebrow">DETAILED ANSWER REVIEW</div>
+        <h2>Question-by-question breakdown</h2>
+      </div>
+      {filteredItems.length > 0 && <button type="button" className="secondary review-expand-all" onClick={toggleAllFiltered}>
+        {allFilteredExpanded ? 'Collapse all' : 'Expand all'}
+      </button>}
+    </div>
+
+    <div className="review-filters" role="tablist" aria-label="Filter answer review">
+      {filters.map(tab => <button
+        key={tab.id}
+        type="button"
+        role="tab"
+        aria-selected={filter === tab.id}
+        aria-controls="answer-review-list"
+        className={`review-filter-btn${filter === tab.id ? ' active' : ''} filter-${tab.id}`}
+        onClick={() => setFilter(tab.id)}
+      >
+        <span>{tab.label}</span>
+        <span className="review-filter-count">{tab.count}</span>
+      </button>)}
+    </div>
+
+    {filteredItems.length === 0 ? <div className="empty review-empty">{emptyFilterMessages[filter] || 'No questions match this filter.'}</div> : (
+      <div id="answer-review-list" className="review-list">
+        {filteredItems.map(item => {
+          const isExpanded = expandedKeys.has(item.key);
+          const statusIcon = item.status === 'correct' ? '✓' : item.status === 'incorrect' ? '✕' : '–';
+          const bookmarked = isBookmarked(item.questionId);
+          return <article className={`answer-review-item review-status-${item.status}`} key={item.key}>
+            <div className="review-item-header-bar">
+              <button
+                type="button"
+                className="review-item-toggle"
+                aria-expanded={isExpanded}
+                aria-label={`Question ${item.questionNumber}: ${item.statusLabel}, ${item.marksAwarded} of ${item.maxMarks} marks`}
+                onClick={() => toggleQuestion(item.key)}
+              >
+                <div className="review-item-summary">
+                  <div className="review-item-top-row">
+                    <span className="review-q-number">Question {item.questionNumber}</span>
+                    <span className={`review-status-pill is-${item.status}`}>
+                      <span aria-hidden="true">{statusIcon}</span> {item.statusLabel}
+                    </span>
+                    <span className="review-marks-pill">
+                      Marks Awarded: <strong>{item.marksAwarded} / {item.maxMarks}</strong>
+                    </span>
+                  </div>
+                  <h3>{item.question}</h3>
+                </div>
+                <span className={`review-chevron${isExpanded ? ' is-open' : ''}`} aria-hidden="true" />
+              </button>
+              {onToggleBookmark && <button
+                type="button"
+                className={`bookmark-toggle-btn${bookmarked ? ' is-bookmarked' : ''}`}
+                onClick={() => onToggleBookmark(item)}
+                aria-pressed={bookmarked}
+                title={bookmarked ? 'Remove bookmark' : 'Bookmark this question'}
+              >
+                <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
+                <span>{bookmarked ? 'Bookmarked' : 'Bookmark'}</span>
+              </button>}
+            </div>
+
+            {isExpanded && <div className="review-item-body">
+              {item.options && <div className="review-options-block">
+                <div className="review-sublabel">All Options</div>
+                <div className="review-options-grid">
+                  {LETTERS.map(letter => {
+                    const isSelectedOpt = item.selectedOption === letter;
+                    const isCorrectOpt = item.correctOption === letter;
+                    const optClass = isCorrectOpt
+                      ? 'is-correct-opt'
+                      : isSelectedOpt
+                        ? 'is-wrong-opt'
+                        : '';
+                    return <div key={letter} className={`review-option-row ${optClass}`}>
+                      <span className="review-option-letter">{letter}</span>
+                      <span className="review-option-text">{item.options[letter]}</span>
+                      <span className="review-option-tags">
+                        {isSelectedOpt && <span className={`review-opt-tag ${isCorrectOpt ? 'is-correct' : 'is-wrong'}`}>Your Answer</span>}
+                        {isCorrectOpt && <span className="review-opt-tag is-correct">Correct Answer</span>}
+                      </span>
+                    </div>;
+                  })}
+                </div>
+              </div>}
+
+              <div className="review-answers-meta">
+                <div className={`review-answer-box is-${item.status}`}>
+                  <span>Student&apos;s Selected Answer</span>
+                  <strong>{item.yourAnswer}</strong>
+                </div>
+                <div className="review-answer-box is-correct-ref">
+                  <span>Correct Answer</span>
+                  <strong>{item.correctAnswer}</strong>
+                </div>
+                <div className="review-answer-box">
+                  <span>Marks Awarded</span>
+                  <strong>{item.marksAwarded} / {item.maxMarks}</strong>
+                </div>
+              </div>
+
+              <div className="review-explanation">
+                <span>Explanation</span>
+                <p>{item.explanation}</p>
+              </div>
+            </div>}
+          </article>;
+        })}
+      </div>
+    )}
+  </section>;
+}
+
+function ReviewPracticeActions({
+  incorrectCount,
+  bookmarkCount,
+  downloadingPdf,
+  loadingPractice,
+  onDownloadPdf,
+  onRetake,
+  onReviewAll,
+  onPracticeIncorrect,
+  onOpenBookmarks,
+  onBackToDashboard,
+  notice,
+  actionError
+}) {
+  return <section className="review-practice-panel" aria-label="Review and Practice Actions">
+    <div className="review-practice-head">
+      <div>
+        <div className="eyebrow">REVIEW AND PRACTICE</div>
+        <h3>Choose your next step</h3>
+      </div>
+    </div>
+    <div className="review-practice-primary-row">
+      <button type="button" className="primary retake-btn" onClick={onRetake}>↻ Retake Test</button>
+      <button type="button" className="action-outline-accent pdf-cta-btn" disabled={downloadingPdf} onClick={onDownloadPdf}>
+        {downloadingPdf ? 'Preparing PDF…' : '⤓ Download Result PDF'}
+      </button>
+      <button type="button" className="action-outline-accent practice-cta-btn" disabled={loadingPractice} onClick={onPracticeIncorrect}>
+        {loadingPractice
+          ? 'Loading practice…'
+          : `Practice Incorrect Questions${incorrectCount > 0 ? ` (${incorrectCount})` : ''}`}
+      </button>
+    </div>
+    <div className="review-practice-secondary-row">
+      <button type="button" className="secondary" onClick={onReviewAll}>Review All Answers</button>
+      <button type="button" className="secondary bookmark-cta-btn" onClick={onOpenBookmarks}>
+        ★ Bookmark Questions{bookmarkCount > 0 ? ` (${bookmarkCount})` : ''}
+      </button>
+      <button type="button" className="action-ghost" onClick={onBackToDashboard}>← Back to Dashboard</button>
+    </div>
+    {notice && <p className="review-practice-notice" role="status" aria-live="polite">{notice}</p>}
+    {actionError && <p className="error review-practice-error" role="alert">{actionError}</p>}
+  </section>;
+}
+
+async function runResultPdfDownload({ result, review, fallback, performanceConfig, setBusy, setNotice, setError }) {
+  if (!result) return;
+  setBusy(true);
+  setNotice('');
+  setError?.('');
+  try {
+    const resolvedPerf = resolvePerformance(Number(result?.percentage ?? 0), performanceConfig);
+    const outcome = await downloadResultPdf({
+      result,
+      review,
+      fallback: {
+        performanceLabel: resolvedPerf.label,
+        performanceMessage: resolvedPerf.message,
+        ...fallback
+      },
+      logoUrl: olympIqLogo
+    });
+    if (outcome.method === 'download') {
+      setNotice(`Result PDF downloaded (${outcome.fileName}).`);
+    } else if (outcome.method === 'share') {
+      setNotice(`Result PDF shared (${outcome.fileName}).`);
+    }
+  } catch (err) {
+    setError?.(err?.message || 'Could not generate the result PDF.');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function PracticeSessionView({
+  questions,
+  title = 'Practice Incorrect Questions',
+  subtitle = 'Review and retry questions you missed earlier',
+  bookmarkedIds,
+  onToggleBookmark,
+  onBackToResult,
+  onBackToDashboard
+}) {
+  const [index, setIndex] = useState(0);
+  const [selectedMap, setSelectedMap] = useState({});
+  const [checkedMap, setCheckedMap] = useState({});
+  const [completed, setCompleted] = useState(false);
+
+  useEffect(() => {
+    setIndex(0);
+    setSelectedMap({});
+    setCheckedMap({});
+    setCompleted(false);
+  }, [questions]);
+
+  if (!questions?.length) {
+    return <section className="content narrow">
+      <div className="eyebrow">PRACTICE SESSION</div>
+      <h1>{title}</h1>
+      <div className="empty">No questions are available in this practice set yet.</div>
+      <div className="result-actions">
+        {onBackToResult && <button type="button" className="secondary" onClick={onBackToResult}>Back to Result</button>}
+        <button type="button" className="primary" onClick={onBackToDashboard}>Back to Dashboard</button>
+      </div>
+    </section>;
+  }
+
+  const current = questions[index];
+  const selected = selectedMap[index] || '';
+  const isChecked = Boolean(checkedMap[index]);
+  const isCorrect = isChecked && selected === current.correctOption;
+  const bookmarked = Boolean(bookmarkedIds && bookmarkedIds.has(String(current.questionId)));
+
+  const checkedCount = Object.keys(checkedMap).length;
+  const correctCount = questions.filter((q, idx) => checkedMap[idx] && selectedMap[idx] === q.correctOption).length;
+
+  function resetPractice() {
+    setIndex(0);
+    setSelectedMap({});
+    setCheckedMap({});
+    setCompleted(false);
+  }
+
+  if (completed) {
+    const pct = questions.length ? Math.round((correctCount / questions.length) * 100) : 0;
+    return <section className="content narrow result-content">
+      {pct >= 80 && <ConfettiCelebration />}
+      <div className="result-icon">✓</div>
+      <div className="eyebrow">PRACTICE COMPLETE</div>
+      <h1>{pct >= 75 ? 'Great progress!' : 'Nice practice session!'}</h1>
+      <div className="result-card result-summary-card">
+        <div className="result-hero">
+          <div className="grade result-performance-badge tone-very-good">Practice Summary</div>
+          <p className="result-performance-message">
+            Practice sessions help strengthen your skills and do not change your saved Exam History.
+          </p>
+          <div className="score">{correctCount}<span> / {questions.length}</span></div>
+          <p className="muted result-score-caption">Questions answered correctly in practice ({pct}%)</p>
+        </div>
+      </div>
+      <div className="result-actions">
+        <button type="button" className="primary retake-btn" onClick={resetPractice}>↻ Practice Again</button>
+        {onBackToResult && <button type="button" className="secondary" onClick={onBackToResult}>Review All Answers</button>}
+        <button type="button" className="secondary" onClick={onBackToDashboard}>Back to Dashboard</button>
+      </div>
+    </section>;
+  }
+
+  return <section className="content narrow exam-content">
+    <div className="practice-top-bar">
+      {onBackToResult
+        ? <button type="button" className="back" onClick={onBackToResult}>← Back to Result</button>
+        : <button type="button" className="back" onClick={onBackToDashboard}>← Back to Dashboard</button>}
+      <button type="button" className="secondary practice-dashboard-btn" onClick={onBackToDashboard}>Back to Dashboard</button>
+    </div>
+
+    <div className="exam-header">
+      <div>
+        <div className="eyebrow">PRACTICE SESSION · {subtitle.toUpperCase()}</div>
+        <h1>Question {index + 1}<span className="muted"> / {questions.length}</span></h1>
+      </div>
+      <span className="practice-progress-pill">{checkedCount} of {questions.length} checked</span>
+    </div>
+
+    <div className="progress"><span style={{ width: `${((index + 1) / questions.length) * 100}%` }} /></div>
+
+    <div className="question-card">
+      <div className="question-meta">
+        <span>{current.subject ? `${current.subject}${current.classNumber ? ` · CLASS ${current.classNumber}` : ''}` : `QUESTION ${index + 1}`}</span>
+        <div className="practice-meta-right">
+          <span>{current.marks || 1} mark(s)</span>
+          {onToggleBookmark && <button
+            type="button"
+            className={`bookmark-toggle-btn${bookmarked ? ' is-bookmarked' : ''}`}
+            onClick={() => onToggleBookmark(current)}
+            aria-pressed={bookmarked}
+          >
+            <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
+            <span>{bookmarked ? 'Bookmarked' : 'Bookmark'}</span>
+          </button>}
+        </div>
+      </div>
+
+      <h2>{current.question}</h2>
+
+      <div className="options">
+        {LETTERS.map(letter => {
+          const isSelectedOpt = selected === letter;
+          const isCorrectOpt = current.correctOption === letter;
+          let stateClass = '';
+          if (isChecked) {
+            if (isCorrectOpt) stateClass = 'practice-opt-correct';
+            else if (isSelectedOpt) stateClass = 'practice-opt-wrong';
+          } else if (isSelectedOpt) {
+            stateClass = 'selected';
+          }
+          return <button
+            type="button"
+            key={letter}
+            disabled={isChecked}
+            className={`option ${stateClass}`}
+            onClick={() => setSelectedMap(prev => ({ ...prev, [index]: letter }))}
+          >
+            <span className="letter">{letter}</span>
+            <span>{current.options?.[letter]}</span>
+            {!isChecked && isSelectedOpt && <b>✓</b>}
+            {isChecked && isCorrectOpt && <b>✓ Correct</b>}
+            {isChecked && isSelectedOpt && !isCorrectOpt && <b>✕ Your pick</b>}
+          </button>;
+        })}
+      </div>
+
+      {isChecked && <div className={`practice-feedback ${isCorrect ? 'is-correct' : 'is-incorrect'}`}>
+        <strong>{isCorrect ? '✓ Correct! Great job.' : `✕ Not quite — Correct Answer: ${current.correctAnswer || `${current.correctOption}. ${current.options?.[current.correctOption]}`}`}</strong>
+        <p>{current.explanation}</p>
+      </div>}
+    </div>
+
+    <div className="exam-controls">
+      <button type="button" className="secondary" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>← Previous</button>
+      {!isChecked ? (
+        <button
+          type="button"
+          className="primary"
+          disabled={!selected}
+          onClick={() => setCheckedMap(prev => ({ ...prev, [index]: true }))}
+        >
+          Check Answer
+        </button>
+      ) : index < questions.length - 1 ? (
+        <button type="button" className="primary" onClick={() => setIndex(i => i + 1)}>Next Question →</button>
+      ) : (
+        <button type="button" className="primary" onClick={() => setCompleted(true)}>Finish Practice →</button>
+      )}
+    </div>
+
+    <div className="question-dots">
+      {questions.map((q, dotIdx) => {
+        const dotChecked = checkedMap[dotIdx];
+        const dotCorrect = dotChecked && selectedMap[dotIdx] === q.correctOption;
+        return <button
+          type="button"
+          key={q.questionId || dotIdx}
+          className={`${index === dotIdx ? 'active' : ''} ${dotChecked ? (dotCorrect ? 'done' : 'practice-dot-wrong') : selectedMap[dotIdx] ? 'done' : ''}`}
+          onClick={() => setIndex(dotIdx)}
+        >
+          {dotIdx + 1}
+        </button>;
+      })}
+    </div>
+  </section>;
+}
+
+function BookmarkedQuestionsModal({
+  open,
+  bookmarks,
+  incorrectFromCurrent = [],
+  onBookmarkAllIncorrect,
+  onRemoveBookmark,
+  onPracticeBookmarks,
+  onClose
+}) {
+  useModalEscape(open, onClose);
+  if (!open) return null;
+
+  const bookmarkedIdSet = new Set((bookmarks || []).map(item => String(item.questionId)));
+  const unbookmarkedIncorrect = incorrectFromCurrent.filter(item => !bookmarkedIdSet.has(String(item.questionId)));
+
+  return <div className="admin-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bookmarks-modal-title" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="admin-modal bookmarks-modal">
+      <div className="admin-modal-header">
+        <div>
+          <div className="eyebrow">SAVED FOR REVIEW</div>
+          <h2 id="bookmarks-modal-title">Bookmarked Questions ({bookmarks.length})</h2>
+        </div>
+        <button type="button" className="admin-modal-close" onClick={onClose} aria-label="Close bookmarks">×</button>
+      </div>
+
+      <p className="muted small">Save tricky questions here so you can review explanations and practice them anytime.</p>
+
+      {unbookmarkedIncorrect.length > 0 && onBookmarkAllIncorrect && <div className="bookmarks-quick-bar">
+        <span>You have {unbookmarkedIncorrect.length} incorrect {unbookmarkedIncorrect.length === 1 ? 'question' : 'questions'} from this exam not yet bookmarked.</span>
+        <button type="button" className="secondary" onClick={onBookmarkAllIncorrect}>
+          ★ Bookmark Incorrect ({unbookmarkedIncorrect.length})
+        </button>
+      </div>}
+
+      {bookmarks.length === 0 ? (
+        <div className="empty">No questions bookmarked yet. Use ☆ Bookmark on any question in Answer Review to save it here.</div>
+      ) : (
+        <div className="bookmarks-list">
+          {bookmarks.map((item, idx) => <article className="bookmark-card" key={item.questionId || idx}>
+            <div className="bookmark-card-top">
+              <span className="bookmark-meta-pill">
+                {item.subject || 'Question'}{item.classNumber ? ` · Class ${item.classNumber}` : ''}
+              </span>
+              <button type="button" className="secondary bookmark-remove-btn" onClick={() => onRemoveBookmark(item)}>
+                Remove ★
+              </button>
+            </div>
+            <h3>{item.question}</h3>
+            {item.options && <div className="bookmark-options-mini">
+              {LETTERS.map(letter => <span key={letter} className={item.correctOption === letter ? 'is-correct' : ''}>
+                <strong>{letter}.</strong> {item.options[letter]}
+              </span>)}
+            </div>}
+            <p className="bookmark-answer-line">
+              Correct Answer: <strong>{item.correctAnswer || `${item.correctOption}. ${item.options?.[item.correctOption] || ''}`}</strong>
+            </p>
+            {item.explanation && <p className="bookmark-explanation-line">{item.explanation}</p>}
+          </article>)}
+        </div>
+      )}
+
+      <div className="admin-modal-actions bookmarks-modal-actions">
+        <button type="button" className="secondary" onClick={onClose}>Close</button>
+        {bookmarks.length > 0 && <button type="button" className="primary" onClick={onPracticeBookmarks}>
+          Practice Bookmarked ({bookmarks.length})
+        </button>}
+      </div>
+    </div>
+  </div>;
+}
+
+function AdminThresholdModal({ open, initialConfig, onClose, onSaved }) {
+  const [examNameTemplate, setExamNameTemplate] = useState(DEFAULT_PERFORMANCE_CONFIG.examNameTemplate);
+  const [thresholds, setThresholds] = useState(DEFAULT_PERFORMANCE_CONFIG.thresholds);
+  const [requiresAdminKey, setRequiresAdminKey] = useState(false);
+  const [adminKey, setAdminKey] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useModalEscape(open, onClose, saving);
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    setNotice('');
+    setLoading(true);
+    request('/config/performance')
+      .then(data => {
+        setExamNameTemplate(data.examNameTemplate || DEFAULT_PERFORMANCE_CONFIG.examNameTemplate);
+        setThresholds(Array.isArray(data.thresholds) && data.thresholds.length ? data.thresholds : DEFAULT_PERFORMANCE_CONFIG.thresholds);
+        setRequiresAdminKey(Boolean(data.requiresAdminKey));
+      })
+      .catch(() => {
+        setExamNameTemplate(initialConfig?.examNameTemplate || DEFAULT_PERFORMANCE_CONFIG.examNameTemplate);
+        setThresholds(initialConfig?.thresholds || DEFAULT_PERFORMANCE_CONFIG.thresholds);
+      })
+      .finally(() => setLoading(false));
+  }, [open]);
+
+  if (!open) return null;
+
+  function updateRow(rowIndex, field, value) {
+    setThresholds(prev => prev.map((row, idx) => idx === rowIndex ? { ...row, [field]: value } : row));
+    setNotice('');
+  }
+
+  function addRow() {
+    setThresholds(prev => [...prev, { minPercentage: 50, label: '', message: '' }]);
+    setNotice('');
+  }
+
+  function removeRow(rowIndex) {
+    if (thresholds.length <= 1) return;
+    setThresholds(prev => prev.filter((_, idx) => idx !== rowIndex));
+    setNotice('');
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      const payload = {
+        examNameTemplate: examNameTemplate.trim() || '{subject} Exam',
+        thresholds: thresholds.map(row => ({
+          minPercentage: Number(row.minPercentage),
+          label: String(row.label || '').trim(),
+          message: String(row.message || '').trim()
+        }))
+      };
+      const data = await request('/admin/performance-config', {
+        method: 'PUT',
+        headers: adminKey ? { 'x-admin-key': adminKey } : {},
+        body: JSON.stringify(payload)
+      });
+      setExamNameTemplate(data.examNameTemplate);
+      setThresholds(data.thresholds);
+      onSaved({ examNameTemplate: data.examNameTemplate, thresholds: data.thresholds });
+      setNotice('Performance thresholds saved.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleReset() {
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      const data = await request('/admin/performance-config/reset', {
+        method: 'POST',
+        headers: adminKey ? { 'x-admin-key': adminKey } : {}
+      });
+      setExamNameTemplate(data.examNameTemplate);
+      setThresholds(data.thresholds);
+      onSaved({ examNameTemplate: data.examNameTemplate, thresholds: data.thresholds });
+      setNotice('Restored default performance thresholds.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <div className="admin-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="admin-threshold-title" onClick={e => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+    <div className="admin-modal">
+      <div className="admin-modal-header">
+        <div>
+          <div className="eyebrow">ADMINISTRATOR SETTINGS</div>
+          <h2 id="admin-threshold-title">Performance Label Thresholds</h2>
+        </div>
+        <button type="button" className="admin-modal-close" onClick={onClose} aria-label="Close settings">×</button>
+      </div>
+      <p className="muted small">Configure score percentage cutoffs and supportive labels shown on the Result Summary Card. A 0% floor tier is ensured automatically.</p>
+      {loading ? <div className="empty is-loading"><span className="loading-spinner sm" aria-hidden="true" /><span>Loading settings…</span></div> : <form className="admin-modal-form" onSubmit={handleSave}>
+        <label className="admin-field">
+          <span>Exam Name Template <small>(supports {'{subject}'} and {'{class}'})</small></span>
+          <input type="text" value={examNameTemplate} onChange={e => setExamNameTemplate(e.target.value)} placeholder="{subject} Exam" />
+        </label>
+        {requiresAdminKey && <label className="admin-field">
+          <span>Administrator Passcode</span>
+          <input type="password" required value={adminKey} onChange={e => setAdminKey(e.target.value)} placeholder="Enter ADMIN_KEY" />
+        </label>}
+        <div className="admin-threshold-list">
+          {thresholds.map((row, rowIndex) => <div className="admin-threshold-row" key={rowIndex}>
+            <label>
+              <span>Min %</span>
+              <input type="number" min="0" max="100" step="1" required value={row.minPercentage} onChange={e => updateRow(rowIndex, 'minPercentage', e.target.value)} />
+            </label>
+            <label>
+              <span>Label</span>
+              <input type="text" required value={row.label} onChange={e => updateRow(rowIndex, 'label', e.target.value)} placeholder="e.g. Excellent" />
+            </label>
+            <label className="admin-threshold-message">
+              <span>Encouraging Message</span>
+              <input type="text" value={row.message || ''} onChange={e => updateRow(rowIndex, 'message', e.target.value)} placeholder="Warm message for students" />
+            </label>
+            <button type="button" className="secondary admin-remove-btn" disabled={thresholds.length <= 1} onClick={() => removeRow(rowIndex)} title="Remove tier">Remove</button>
+          </div>)}
+        </div>
+        <div className="admin-modal-toolbar">
+          <button type="button" className="secondary" onClick={addRow}>+ Add tier</button>
+          <button type="button" className="secondary" disabled={saving} onClick={handleReset}>Reset defaults</button>
+        </div>
+        {error && <div className="error">{error}</div>}
+        {notice && <div className="admin-notice">{notice}</div>}
+        <div className="admin-modal-actions">
+          <button type="button" className="secondary" onClick={onClose}>Close</button>
+          <button type="submit" className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save Settings'}</button>
+        </div>
+      </form>}
+    </div>
+  </div>;
+}
+
+function RetakeConfirmModal({ open, examName, subject, classNumber, busy, error, onCancel, onConfirm }) {
+  useModalEscape(open, onCancel, busy);
+  if (!open) return null;
+  return <div className="admin-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="retake-confirm-title" onClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
+    <div className="admin-modal retake-modal">
+      <div className="admin-modal-header">
+        <div>
+          <div className="eyebrow">NEW EXAM ATTEMPT</div>
+          <h2 id="retake-confirm-title">Retake this test?</h2>
+        </div>
+        <button type="button" className="admin-modal-close" disabled={busy} onClick={onCancel} aria-label="Cancel retake">×</button>
+      </div>
+      <p className="retake-modal-lead">
+        You are about to start a fresh attempt for <strong>{examName || `${subject} Exam`}</strong>
+        {classNumber ? ` (Class ${classNumber})` : ''}.
+      </p>
+      <div className="retake-modal-note">
+        <ul>
+          <li>A brand-new exam attempt will be created with freshly reset answer selections.</li>
+          <li>The exam timer will reset to the full duration.</li>
+          <li>Your previous result will stay saved in Exam History and will not be overwritten.</li>
+        </ul>
+      </div>
+      {error && <div className="error" role="alert">{error}</div>}
+      <div className="admin-modal-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={onCancel}>Cancel</button>
+        <button type="button" className="primary" disabled={busy} onClick={onConfirm}>
+          {busy ? 'Starting new attempt…' : 'Confirm & Retake Test'}
+        </button>
+      </div>
+    </div>
+  </div>;
+}
+
+function toLocalDateKey(value) {
+  if (!value) return '';
+  const str = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const d = new Date(str);
+  if (!Number.isNaN(d.getTime())) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  const dmy = str.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  return '';
+}
+
+function ExamHistorySection({
+  history,
+  currentAttemptId,
+  subtitle = 'Saved exam attempts',
+  onReviewAttempt,
+  onRetakeAttempt,
+  reviewingAttemptId
+}) {
+  const [classFilter, setClassFilter] = useState('all');
+  const [subjectFilter, setSubjectFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('');
+  const [sectionOpen, setSectionOpen] = useState(false);
+  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+
+  if (!Array.isArray(history) || !history.length) return null;
+
+  const availableClasses = [...new Set(
+    history.map(item => item.classNumber).filter(value => value !== null && value !== undefined && value !== '')
+  )].sort((a, b) => Number(a) - Number(b));
+
+  const classScopedItems = classFilter === 'all'
+    ? history
+    : history.filter(item => String(item.classNumber) === String(classFilter));
+
+  const availableSubjects = [...new Set(
+    classScopedItems.map(item => String(item.subject || '').trim()).filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b));
+
+  const activeSubjectFilter = subjectFilter === 'all' || availableSubjects.includes(subjectFilter)
+    ? subjectFilter
+    : 'all';
+
+  const filteredItems = history
+    .map((item, idx) => ({ item, attemptNumber: history.length - idx, rowKey: String(item.attemptId || `${item.submittedAt || 'attempt'}-${idx}`) }))
+    .filter(({ item }) => classFilter === 'all' || String(item.classNumber) === String(classFilter))
+    .filter(({ item }) => activeSubjectFilter === 'all' || String(item.subject || '').trim() === activeSubjectFilter)
+    .filter(({ item }) => !dateFilter || toLocalDateKey(item.submittedAt || item.testDate) === dateFilter);
+
+  const hasActiveFilters = classFilter !== 'all' || activeSubjectFilter !== 'all' || Boolean(dateFilter);
+  const expandedCount = filteredItems.filter(({ rowKey }) => expandedKeys.has(rowKey)).length;
+  const allExpanded = filteredItems.length > 0 && expandedCount === filteredItems.length;
+
+  function clearFilters() {
+    setClassFilter('all');
+    setSubjectFilter('all');
+    setDateFilter('');
+  }
+
+  function toggleRow(rowKey) {
+    setExpandedKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+  }
+
+  function toggleExpandAll() {
+    if (allExpanded) {
+      setExpandedKeys(new Set());
+    } else {
+      setExpandedKeys(new Set(filteredItems.map(entry => entry.rowKey)));
+    }
+  }
+
+  const latestEntry = history[0];
+
+  return <section className={`exam-history exam-history-box${sectionOpen ? ' is-open' : ' is-collapsed'}`} aria-label="Exam History">
+    <button
+      type="button"
+      className="history-section-toggle"
+      aria-expanded={sectionOpen}
+      onClick={() => setSectionOpen(open => !open)}
+    >
+      <div className="history-section-title">
+        <div className="eyebrow">EXAM HISTORY</div>
+        <h2>Previous attempts</h2>
+      </div>
+      <div className="history-header-controls">
+        {latestEntry && (
+          <span className="history-attempt-badge">
+            Latest: {latestEntry.marksObtained}/{latestEntry.totalMarks} ({Number(latestEntry.percentage ?? 0)}%)
+          </span>
+        )}
+        <span className="history-count">
+          {filteredItems.length}{hasActiveFilters ? ` of ${history.length}` : ''} {history.length === 1 ? 'attempt' : 'attempts'}
+        </span>
+        <span className="history-box-pill">
+          {sectionOpen ? '▾ Collapse' : '▸ Expand'}
+        </span>
+      </div>
+    </button>
+
+    {sectionOpen && <div className="history-section-body">
+      <div className="history-body-toolbar">
+        <span className="history-count">{subtitle}</span>
+        {filteredItems.length > 0 && (
+          <button type="button" className="secondary history-toggle-btn" onClick={toggleExpandAll}>
+            {allExpanded ? 'Collapse All Rows' : 'Expand All Rows'}
+          </button>
+        )}
+      </div>
+      <div className="history-filters" aria-label="Filter exam history">
+        <label className="history-filter-field">
+          <span>Class</span>
+          <span className="select-control">
+            <select value={classFilter} onChange={e => { setClassFilter(e.target.value); setSubjectFilter('all'); }}>
+              <option value="all">All Classes</option>
+              {availableClasses.map(cls => <option key={cls} value={String(cls)}>Class {cls}</option>)}
+            </select>
+            <span className="select-control-arrow" aria-hidden="true" />
+          </span>
+        </label>
+
+        <label className="history-filter-field">
+          <span>Subject</span>
+          <span className="select-control">
+            <select value={activeSubjectFilter} onChange={e => setSubjectFilter(e.target.value)}>
+              <option value="all">All Subjects</option>
+              {availableSubjects.map(subj => <option key={subj} value={subj}>{subj}</option>)}
+            </select>
+            <span className="select-control-arrow" aria-hidden="true" />
+          </span>
+        </label>
+
+        <label className="history-filter-field">
+          <span>Date</span>
+          <input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} />
+        </label>
+
+        {hasActiveFilters && <button type="button" className="secondary history-clear-btn" onClick={clearFilters}>
+          Clear filters
+        </button>}
+      </div>
+
+      {filteredItems.length === 0 ? (
+        <div className="empty history-empty">
+          <p>No exam attempts match the selected filters.</p>
+          <button type="button" className="secondary" onClick={clearFilters}>Clear filters</button>
+        </div>
+      ) : (
+        <div className="history-list">
+          {filteredItems.map(({ item, attemptNumber, rowKey }) => {
+            const isCurrent = Boolean(currentAttemptId && item.attemptId === currentAttemptId);
+            const isExpanded = expandedKeys.has(rowKey);
+            const pct = Number(item.percentage ?? 0);
+            const tone = performanceTone(pct);
+            const isReviewing = Boolean(reviewingAttemptId && reviewingAttemptId === item.attemptId);
+            const fullExamTitle = item.examName || `${item.subject} Exam`;
+            return <article className={`history-item${isCurrent ? ' is-current' : ''}${isExpanded ? ' is-expanded' : ' is-collapsed'}`} key={rowKey}>
+              <button
+                type="button"
+                className="history-item-toggle"
+                aria-expanded={isExpanded}
+                title={fullExamTitle}
+                onClick={() => toggleRow(rowKey)}
+              >
+                <div className="history-item-main">
+                  <div className="history-item-badges">
+                    <span className="history-attempt-badge">Attempt #{attemptNumber}</span>
+                    {isCurrent && <span className="history-current-badge">Latest</span>}
+                    {item.performanceLabel && <span className={`history-perf-pill tone-${tone}`}>{item.performanceLabel}</span>}
+                  </div>
+                  <h3 title={fullExamTitle}>{fullExamTitle}</h3>
+                </div>
+                <div className="history-item-summary-right">
+                  <div className="history-item-score">
+                    <strong>{item.marksObtained}<span> / {item.totalMarks}</span></strong>
+                    <small>{pct}%</small>
+                  </div>
+                  <span className="history-chevron" aria-hidden="true">{isExpanded ? '▾' : '▸'}</span>
+                </div>
+              </button>
+
+              {isExpanded && (
+                <div className="history-item-body">
+                  <div className="history-item-details">
+                    <span><strong>Test Name:</strong> {item.examName || `${item.subject} Exam`}</span>
+                    {item.classNumber ? <span><strong>Class:</strong> Class {item.classNumber}</span> : null}
+                    {item.subject ? <span><strong>Subject:</strong> {item.subject}</span> : null}
+                    <span><strong>Attempt Date:</strong> {item.testDate || 'Recorded attempt'}</span>
+                    <span><strong>Time Taken:</strong> {item.timeTaken || 'Not recorded'}</span>
+                  </div>
+                  <div className="history-item-actions">
+                    {onReviewAttempt && <button
+                      type="button"
+                      className="secondary history-action-btn"
+                      disabled={isReviewing}
+                      onClick={() => onReviewAttempt(item)}
+                    >
+                      {isReviewing ? 'Loading…' : 'Review Result'}
+                    </button>}
+                    {onRetakeAttempt && <button
+                      type="button"
+                      className="primary history-action-btn"
+                      onClick={() => onRetakeAttempt(item)}
+                    >
+                      ↻ Retake
+                    </button>}
+                  </div>
+                </div>
+              )}
+            </article>;
+          })}
+        </div>
+      )}
+    </div>}
+  </section>;
+}
 
 function ConfettiCelebration() {
   return <div className="confetti-celebration" aria-hidden="true">
@@ -38,6 +1444,8 @@ async function request(path, options = {}) {
   if (!response.ok) {
     const error = new Error(data.error || 'Something went wrong.');
     error.status = response.status;
+    error.code = data.code;
+    error.data = data;
     throw error;
   }
   return data;
@@ -51,8 +1459,16 @@ function ThemeToggle({ theme, onToggle }) {
   </button>;
 }
 
-function BrandLogo() {
-  return <div className="logo brand-logo"><img src={olympiaBeeLogo} alt="" /><span>OlympiaBee</span></div>;
+function BrandLogo({ onClick, label = 'Go to dashboard' }) {
+  if (onClick) {
+    return (
+      <button type="button" className="logo brand-logo brand-logo-btn" onClick={onClick} aria-label={label} title={label}>
+        <img src={olympIqLogo} alt="OlympIQ" />
+        <span>OlympIQ</span>
+      </button>
+    );
+  }
+  return <div className="logo brand-logo"><img src={olympIqLogo} alt="OlympIQ" /><span>OlympIQ</span></div>;
 }
 
 function useHeaderScrolled() {
@@ -98,7 +1514,7 @@ function useHeaderScrolled() {
   return { headerScrolled, headerHidden };
 }
 
-function Auth({ onLogin, onBack, theme, onToggleTheme }) {
+function Auth({ onLogin, onBack, theme, onToggleTheme, onOpenAdmin }) {
   const [mode, setMode] = useState('register');
   const [loginMethod, setLoginMethod] = useState('password');
   const [name, setName] = useState('');
@@ -181,23 +1597,123 @@ function Auth({ onLogin, onBack, theme, onToggleTheme }) {
         </div>
       </div>
     </div>
-    <footer><span style={{ fontWeight: 'bold' }}>OlympiaBee</span> · STUDENT EXAMINATION PORTAL</footer>
+    <AppFooter onOpenAdmin={onOpenAdmin} />
   </div>;
 }
 
-function GuestExam({ classes, subjects, theme, onToggleTheme, onBack }) {
+function ClassPillsBar({ items = [], selectedClass, onSelect, classCounts = {}, showEmpty = false }) {
+  const list = items.filter(Boolean);
+  if (!list.length) return null;
+  return (
+    <div className="class-pills-bar" role="group" aria-label="Select class">
+      {list.map(entry => {
+        const cls = typeof entry === 'object' ? entry.classNumber : Number(entry);
+        const count = typeof entry === 'object' ? Number(entry.testCount ?? classCounts[cls] ?? 0) : Number(classCounts[cls] ?? 0);
+        if (!showEmpty && count === 0 && typeof entry === 'object') return null;
+        const active = String(selectedClass) === String(cls);
+        return (
+          <button
+            key={cls}
+            type="button"
+            className={`class-pill-btn${active ? ' is-active' : ''}${count === 0 ? ' is-empty' : ''}`}
+            onClick={() => onSelect(String(cls))}
+          >
+            <span>Class {cls}</span>
+            {count > 0 && <small>{count}</small>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, onBack, onRequireAuth, performanceConfig, onOpenAdmin }) {
   const { headerScrolled, headerHidden } = useHeaderScrolled();
   const [selectedClass, setSelectedClass] = useState(String(classes[0] || ''));
   const [selectedSubject, setSelectedSubject] = useState('');
   const [availableSubjects, setAvailableSubjects] = useState([]);
+  const [attemptId, setAttemptId] = useState('');
   const [exam, setExam] = useState([]);
+  const [examName, setExamName] = useState('');
   const [answers, setAnswers] = useState({});
   const [index, setIndex] = useState(0);
+  const [minutes, setMinutes] = useState(5);
+  const [seconds, setSeconds] = useState(0);
   const [view, setView] = useState('selection');
   const [result, setResult] = useState(null);
   const [review, setReview] = useState([]);
+  const [guestHistory, setGuestHistory] = useState([]);
+  const [guestIncorrectPool, setGuestIncorrectPool] = useState([]);
+  const [guestBookmarks, setGuestBookmarks] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('examly_guest_bookmarks') || '[]'); }
+    catch { return []; }
+  });
+  const [practiceQuestions, setPracticeQuestions] = useState([]);
+  const [practiceMeta, setPracticeMeta] = useState({ title: 'Practice Incorrect Questions', subtitle: 'Incorrect Questions', returnView: 'result' });
+  const [showBookmarks, setShowBookmarks] = useState(false);
+  const [reviewCommand, setReviewCommand] = useState({ filter: 'all', expandAll: true, seq: 0 });
+  const [actionNotice, setActionNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [lastTimeTaken, setLastTimeTaken] = useState(null);
+  const [retakeTarget, setRetakeTarget] = useState(null);
+  const [retaking, setRetaking] = useState(false);
+  const [retakeError, setRetakeError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [actionLoader, setActionLoader] = useState('');
   const [error, setError] = useState('');
+  const [lockedTest, setLockedTest] = useState(null);
+  const examStartedAt = useRef(null);
+  const deadline = useRef(null);
+  const deadlineAlertShown = useRef(false);
+  const submissionStarted = useRef(false);
+  const remaining = minutes * 60 + seconds;
+  const guestBookmarkedIds = new Set(guestBookmarks.map(item => String(item.questionId)));
+
+  useEffect(() => {
+    try { localStorage.setItem('examly_guest_bookmarks', JSON.stringify(guestBookmarks)); }
+    catch {}
+  }, [guestBookmarks]);
+
+  function normalizePracticeQuestion(item, fallbackSubject = selectedSubject, fallbackClass = selectedClass) {
+    return {
+      questionId: String(item.questionId || item.id),
+      classNumber: item.classNumber ?? (fallbackClass ? Number(fallbackClass) : null),
+      subject: item.subject || fallbackSubject || '',
+      question: item.question,
+      options: item.options || null,
+      correctOption: item.correctOption || item.answer || '',
+      correctAnswer: item.correctAnswer || '',
+      explanation: item.explanation || '',
+      marks: item.maxMarks || item.marks || 1
+    };
+  }
+
+  function toggleGuestBookmark(item) {
+    const id = String(item.questionId || item.id);
+    setGuestBookmarks(prev => {
+      if (prev.some(entry => String(entry.questionId) === id)) {
+        return prev.filter(entry => String(entry.questionId) !== id);
+      }
+      return [normalizePracticeQuestion(item), ...prev];
+    });
+  }
+
+  function bookmarkAllGuestIncorrect() {
+    const incorrectItems = (review || []).filter(item => item.status === 'incorrect');
+    if (!incorrectItems.length) return;
+    setGuestBookmarks(prev => {
+      const existing = new Set(prev.map(entry => String(entry.questionId)));
+      const additions = incorrectItems
+        .filter(item => !existing.has(String(item.questionId)))
+        .map(item => normalizePracticeQuestion(item));
+      return [...additions, ...prev];
+    });
+  }
+
+  useEffect(() => {
+    if (!selectedClass && classes.length) setSelectedClass(String(classes[0]));
+  }, [classes, selectedClass]);
 
   useEffect(() => {
     if (!selectedClass) { setAvailableSubjects([]); setSelectedSubject(''); return; }
@@ -207,48 +1723,213 @@ function GuestExam({ classes, subjects, theme, onToggleTheme, onBack }) {
       .then(data => {
         if (data.error) throw new Error(data.error);
         setAvailableSubjects(data.subjects || []);
-        setSelectedSubject(current => data.subjects?.some(item => item.subject === current) ? current : '');
+        setSelectedSubject(current => data.subjects?.some(item => (item.testId || item.subject) === current || item.subject === current) ? current : '');
       })
       .catch(err => setError(err.message))
       .finally(() => setLoading(false));
   }, [selectedClass]);
 
-  async function startExam() {
-    if (!selectedClass || !selectedSubject) return;
-    setLoading(true); setError('');
+  async function startExam(targetSelection = selectedSubject, targetClass = selectedClass) {
+    if (!targetClass || !targetSelection) return;
+    setLoading(true); setActionLoader('starting'); setError('');
+    const subjectInfo = availableSubjects.find(item => (item.testId || item.subject) === targetSelection || item.subject === targetSelection);
+    const resolvedSubject = subjectInfo?.subject || targetSelection;
     try {
-      const data = await request(`/public/exam/${encodeURIComponent(selectedSubject)}?class=${selectedClass}`);
+      const testQuery = subjectInfo?.testId ? `&testId=${encodeURIComponent(subjectInfo.testId)}` : '';
+      const data = await request(`/public/exam/${encodeURIComponent(resolvedSubject)}?class=${targetClass}${testQuery}`);
       if (!data.questions.length) throw new Error('No questions are available.');
+      submissionStarted.current = false;
+      deadline.current = null;
+      deadlineAlertShown.current = false;
+      examStartedAt.current = Date.now();
+      setSelectedClass(String(targetClass));
+      setSelectedSubject(resolvedSubject);
+      setAttemptId(data.attemptId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      setExamName(data.examName || `${targetSubject} Exam`);
+      setLastTimeTaken(null);
+      setActionNotice('');
+      setActionError('');
+      setMinutes(data.durationMinutes || 5);
+      setSeconds(0);
       setExam(data.questions); setAnswers({}); setIndex(0); setResult(null); setReview([]); setView('exam');
+      return true;
     } catch (err) {
+      if (err.code === 'PREMIUM_REQUIRED') {
+        const meta = availableSubjects.find(item => item.subject === targetSubject) || err.data?.test || {
+          subject: targetSubject,
+          classNumber: Number(targetClass)
+        };
+        setLockedTest(meta);
+        setView('premium-gate');
+        setError('');
+        return false;
+      }
       setError(err.message);
+      setRetakeError(err.message);
+      return false;
     } finally {
       setLoading(false);
+      setActionLoader('');
     }
   }
 
-  async function submitExam() {
-    setLoading(true); setError('');
+  async function confirmRetake() {
+    if (!retakeTarget) return;
+    setRetaking(true);
+    setRetakeError('');
+    try {
+      const started = await startExam(retakeTarget.subject, retakeTarget.classNumber);
+      if (started) setRetakeTarget(null);
+    } finally {
+      setRetaking(false);
+    }
+  }
+
+  function reviewGuestAttempt(item) {
+    if (!item) return;
+    if (item.classNumber) setSelectedClass(String(item.classNumber));
+    if (item.subject) setSelectedSubject(item.subject);
+    setAttemptId(item.attemptId || '');
+    setExamName(item.examName || `${item.subject} Exam`);
+    setResult(item);
+    setReview(item.review || []);
+    setLastTimeTaken(item.timeTakenSeconds ?? null);
+    setActionNotice('');
+    setView('result');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function submitExam({ autoSubmitted = false } = {}) {
+    if (submissionStarted.current || loading || !exam.length) return;
+    submissionStarted.current = true;
+    setLoading(true); setActionLoader('submitting'); setError('');
+    const elapsedSeconds = examStartedAt.current ? Math.max(0, Math.round((Date.now() - examStartedAt.current) / 1000)) : null;
+    setLastTimeTaken(elapsedSeconds);
     try {
       const data = await request('/public/exam/submit', {
         method: 'POST',
         body: JSON.stringify({
+          attemptId,
           subject: selectedSubject,
           class: Number(selectedClass),
+          timeTakenSeconds: elapsedSeconds,
           answers: exam.map((question, questionIndex) => ({ questionId: question.id, selected: answers[questionIndex] || '' }))
         })
       });
-      setResult(data.result); setReview(data.review || []); setView('result');
+      setResult(data.result);
+      const nextReview = data.review || [];
+      setReview(nextReview);
+      setActionNotice(autoSubmitted ? 'Time ended — your exam was submitted automatically.' : '');
+      const wrongItems = nextReview
+        .filter(item => item.status === 'incorrect')
+        .map(item => normalizePracticeQuestion(item));
+      if (wrongItems.length) {
+        setGuestIncorrectPool(prev => {
+          const map = new Map(prev.map(item => [String(item.questionId), item]));
+          wrongItems.forEach(item => map.set(String(item.questionId), item));
+          return Array.from(map.values());
+        });
+      }
+      setGuestHistory(prev => {
+        const nextId = data.result?.attemptId || attemptId;
+        if (nextId && prev.some(entry => entry.attemptId === nextId)) return prev;
+        return [{ ...data.result, review: nextReview }, ...prev];
+      });
+      setView('result');
     } catch (err) {
+      submissionStarted.current = false;
       setError(err.message);
     } finally {
       setLoading(false);
+      setActionLoader('');
     }
   }
 
+  function handleGuestReviewAll() {
+    setActionNotice('');
+    setReviewCommand(prev => ({ filter: 'all', expandAll: true, seq: prev.seq + 1 }));
+    setTimeout(() => {
+      document.getElementById('answer-review-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  }
+
+  function handleGuestPracticeIncorrect() {
+    const currentWrong = (review || [])
+      .filter(item => item.status === 'incorrect')
+      .map(item => normalizePracticeQuestion(item));
+    const pool = currentWrong.length ? currentWrong : guestIncorrectPool;
+    if (!pool.length) {
+      setActionNotice('Great job! You have no incorrect questions to practice right now.');
+      return;
+    }
+    setActionNotice('');
+    setPracticeQuestions(pool);
+    setPracticeMeta({
+      title: 'Practice Incorrect Questions',
+      subtitle: currentWrong.length ? `${selectedSubject} · Missed Questions` : 'Previous Incorrect Questions',
+      returnView: result ? 'result' : 'selection'
+    });
+    setView('practice');
+  }
+
+  function triggerGuestPdf() {
+    runResultPdfDownload({
+      result,
+      review,
+      performanceConfig,
+      fallback: {
+        studentName: 'Guest Student',
+        examName,
+        classNumber: selectedClass,
+        subject: selectedSubject,
+        totalQuestions: exam.length,
+        timeTaken: formatDuration(lastTimeTaken)
+      },
+      setBusy: setDownloadingPdf,
+      setNotice: setActionNotice,
+      setError: setActionError
+    });
+  }
+
+  function goGuestDashboard() {
+    setView('selection');
+    setAttemptId('');
+    setExam([]);
+    setExamName('');
+    setAnswers({});
+    setResult(null);
+    setReview([]);
+    setLastTimeTaken(null);
+    setActionNotice('');
+    setActionError('');
+    deadline.current = null;
+    examStartedAt.current = null;
+  }
+
+  useExamCountdown({
+    active: view === 'exam',
+    remainingSeconds: remaining,
+    deadlineRef: deadline,
+    onExpire: payload => {
+      if (payload?.tickSeconds !== undefined) {
+        setMinutes(Math.floor(payload.tickSeconds / 60));
+        setSeconds(payload.tickSeconds % 60);
+        return;
+      }
+      setMinutes(0);
+      setSeconds(0);
+      if (!deadlineAlertShown.current) {
+        deadlineAlertShown.current = true;
+      }
+      if (examAutoSubmit) {
+        submitExam({ autoSubmitted: true });
+      }
+    }
+  });
+
   return <main className="guest-page">
     <header className={`landing-header${headerScrolled ? ' landing-header-scrolled' : ''}${headerHidden ? ' header-hidden' : ''}`}>
-      <button type="button" className="guest-back guest-brand" onClick={onBack}><span className="guest-brand-arrow">←</span><img src={olympiaBeeLogo} alt="" /><span>OlympiaBee</span></button>
+      <button type="button" className="guest-back guest-brand" onClick={() => (view === 'selection' ? onBack() : goGuestDashboard())} title={view === 'selection' ? 'Back to portal' : 'Back to Guest Dashboard'}><span className="guest-brand-arrow">←</span><img src={olympIqLogo} alt="OlympIQ" /><span>OlympIQ</span></button>
       <div className="landing-header-actions"><ThemeToggle theme={theme} onToggle={onToggleTheme} /></div>
     </header>
     <section className="guest-content">
@@ -259,40 +1940,81 @@ function GuestExam({ classes, subjects, theme, onToggleTheme, onBack }) {
         <div className="guest-selection">
           <label>Class
             <span className="select-control">
-              <select value={selectedClass} onChange={event => { setSelectedClass(event.target.value); setSelectedSubject(''); }}>
+              <select value={selectedClass} onChange={event => { const val = event.target.value; setSelectedClass(val); setSelectedSubject(''); setAvailableSubjects([]); setLoading(Boolean(val)); }}>
                 <option value="">Select class</option>
-                {classes.map(classNumber => <option key={classNumber} value={classNumber}>Class {classNumber}</option>)}
+                {classes.map(classNumber => <option key={classNumber} value={classNumber}>Class {classNumber}{classCounts[classNumber] ? ` (${classCounts[classNumber]} tests)` : ''}</option>)}
               </select>
               <span className="select-control-arrow" aria-hidden="true" />
             </span>
           </label>
+          <ClassPillsBar
+            items={classes}
+            classCounts={classCounts}
+            selectedClass={selectedClass}
+            onSelect={val => { setSelectedClass(val); setSelectedSubject(''); setAvailableSubjects([]); setLoading(Boolean(val)); }}
+          />
           <label>Subject
             <span className="select-control">
               <select value={selectedSubject} onChange={event => setSelectedSubject(event.target.value)} disabled={loading || !selectedClass}>
-                <option value="">Select subject</option>
-                {availableSubjects.map(item => <option key={item.subject} value={item.subject}>{item.subject}</option>)}
+                <option value="">{loading ? 'Loading mock tests…' : 'Select mock test / subject'}</option>
+                {availableSubjects.map(item => (
+                  <option key={item.testId || item.subject} value={item.testId || item.subject}>
+                    {item.testName || item.subject} ({item.count} Qs){item.accessType === 'premium' ? ' (Premium 🔒)' : ' (Free)'}
+                  </option>
+                ))}
               </select>
               <span className="select-control-arrow" aria-hidden="true" />
             </span>
           </label>
+          {loading && !actionLoader && selectedClass && <InlineLoader text={`Loading Class ${selectedClass} mock tests…`} />}
           {error && <div className="error">{error}</div>}
           <button className="primary full" disabled={!selectedClass || !selectedSubject || loading} onClick={startExam}>
             {loading ? 'Loading…' : 'Start guest exam'}
           </button>
         </div>
+        {(guestIncorrectPool.length > 0 || guestBookmarks.length > 0) && <div className="dashboard-quick-practice">
+          {guestIncorrectPool.length > 0 && <button type="button" className="secondary" onClick={handleGuestPracticeIncorrect}>
+            Practice Incorrect Questions ({guestIncorrectPool.length})
+          </button>}
+          <button type="button" className="secondary" onClick={() => setShowBookmarks(true)}>
+            ★ Bookmark Questions ({guestBookmarks.length})
+          </button>
+        </div>}
+        <ExamHistorySection
+          history={guestHistory}
+          subtitle="Attempts in this session"
+          onReviewAttempt={reviewGuestAttempt}
+          onRetakeAttempt={item => setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass })}
+        />
       </>}
+
+      {view === 'premium-gate' && <PremiumUpgradeGate
+        test={lockedTest}
+        isAuthenticated={false}
+        onLogin={() => onRequireAuth?.(selectedClass, selectedSubject)}
+        onBack={() => { setLockedTest(null); setView('selection'); }}
+      />}
 
       {view === 'exam' && exam[index] && <>
         <div className="exam-header">
           <div><div className="eyebrow">{selectedSubject.toUpperCase()} · CLASS {selectedClass}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
+          <div className={`timer ${remaining <= 60 ? 'urgent' : ''}`}>◷ {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</div>
         </div>
         <div className="progress"><span style={{ width: `${((index + 1) / exam.length) * 100}%` }} /></div>
         <div className="question-card">
-          <div className="question-meta"><span>QUESTION {index + 1}</span><span>{exam[index].marks || 1} mark(s)</span></div>
+          <div className="question-meta">
+            <span>QUESTION {index + 1}{exam[index].questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
+            <span>{exam[index].marks || 1} mark(s){Number(exam[index].negativeMarks) > 0 ? ` · -${exam[index].negativeMarks} neg` : ''}</span>
+          </div>
           <h2>{exam[index].question}</h2>
-          <div className="options">{LETTERS.map(letter => <button type="button" key={letter} className={`option ${answers[index] === letter ? 'selected' : ''}`} onClick={() => setAnswers(previous => ({ ...previous, [index]: letter }))}>
-            <span className="letter">{letter}</span><span>{exam[index].options[letter]}</span>{answers[index] === letter && <b>✓</b>}
-          </button>)}</div>
+          {exam[index].imageUrl && <div className="exam-question-media"><img src={exam[index].imageUrl} alt="Question visual" /></div>}
+          {exam[index].diagramUrl && <div className="exam-question-media"><img src={exam[index].diagramUrl} alt="Question diagram" /></div>}
+          <div className="options">{LETTERS.map(letter => {
+            const selectedHere = isLetterSelected(answers[index], letter);
+            return <button type="button" key={letter} className={`option ${selectedHere ? 'selected' : ''}`} onClick={() => setAnswers(previous => ({ ...previous, [index]: nextOptionAnswerValue(previous[index], letter, exam[index].questionType) }))}>
+              <span className="letter">{letter}</span><span>{exam[index].options[letter]}</span>{selectedHere && <b>✓</b>}
+            </button>;
+          })}</div>
         </div>
         {error && <div className="error">{error}</div>}
         <div className="exam-controls">
@@ -305,43 +2027,122 @@ function GuestExam({ classes, subjects, theme, onToggleTheme, onBack }) {
         <div className="question-dots">{exam.map((_, dotIndex) => <button type="button" key={dotIndex} className={`${index === dotIndex ? 'active' : ''} ${answers[dotIndex] ? 'done' : ''}`} onClick={() => setIndex(dotIndex)}>{dotIndex + 1}</button>)}</div>
       </>}
 
+      {view === 'practice' && <PracticeSessionView
+        questions={practiceQuestions}
+        title={practiceMeta.title}
+        subtitle={practiceMeta.subtitle}
+        bookmarkedIds={guestBookmarkedIds}
+        onToggleBookmark={toggleGuestBookmark}
+        onBackToResult={result ? () => setView(practiceMeta.returnView || 'result') : null}
+        onBackToDashboard={goGuestDashboard}
+      />}
+
       {view === 'result' && result && <div className="guest-result">
         {result.percentage >= 80 && result.percentage <= 100 && <ConfettiCelebration />}
         <div className="result-icon">✓</div>
         <div className="eyebrow">GUEST EXAM COMPLETE</div>
-        <h1>{result.percentage >= 60 ? 'Nice work!' : 'Keep practicing!'}</h1>
-        <div className="result-card">
-          <div className="grade">{result.grade}</div>
-          <div className="score">{result.marksObtained}<span> / {result.totalMarks}</span></div>
-          <p className="muted">Marks obtained</p>
-          <div className="result-stats"><div><strong>{result.percentage}%</strong><span>Percentage</span></div><div><strong>{result.correct}</strong><span>Correct</span></div><div><strong>{result.attempted}</strong><span>Attempted</span></div></div>
-        </div>
-        {review.length > 0 && <section className="answer-review">
-          <h2>Review incorrect answers</h2>
-          {review.map((item, reviewIndex) => <article className="answer-review-item" key={`${reviewIndex}-${item.question}`}>
-            <h3>{reviewIndex + 1}. {item.question}</h3>
-            <p className="review-your-answer">Your answer: {item.yourAnswer}</p>
-            <p className="review-correct-answer">Correct answer: {item.correctAnswer}</p>
-          </article>)}
-        </section>}
+        <h1>{result.percentage >= 60 ? 'Nice work!' : 'Great effort!'}</h1>
+        <ResultSummaryCard
+          result={result}
+          performanceConfig={performanceConfig}
+          fallback={{
+            studentName: 'Guest Student',
+            examName,
+            classNumber: selectedClass,
+            subject: selectedSubject,
+            totalQuestions: exam.length,
+            timeTakenSeconds: lastTimeTaken
+          }}
+        />
+        <ReviewPracticeActions
+          incorrectCount={(review || []).filter(item => item.status === 'incorrect').length || guestIncorrectPool.length}
+          bookmarkCount={guestBookmarks.length}
+          downloadingPdf={downloadingPdf}
+          loadingPractice={false}
+          onDownloadPdf={triggerGuestPdf}
+          onRetake={() => { setRetakeError(''); setRetakeTarget({ examName, subject: selectedSubject, classNumber: selectedClass }); }}
+          onReviewAll={handleGuestReviewAll}
+          onPracticeIncorrect={handleGuestPracticeIncorrect}
+          onOpenBookmarks={() => setShowBookmarks(true)}
+          onBackToDashboard={goGuestDashboard}
+          notice={actionNotice}
+          actionError={actionError}
+        />
+        <PerformanceAnalysisSection
+          analytics={buildFallbackAnalytics(result, {
+            subject: selectedSubject,
+            totalQuestions: exam.length,
+            timeTakenSeconds: lastTimeTaken
+          })}
+          subtitle="This guest exam attempt"
+        />
+        <AnswerReviewSection
+          review={review}
+          bookmarkedIds={guestBookmarkedIds}
+          onToggleBookmark={toggleGuestBookmark}
+          reviewCommand={reviewCommand}
+          emptyFallbackMessage="Per-question answer review is unavailable for this summary."
+        />
         <div className="guest-result-actions">
-          <button className="secondary" onClick={() => { setView('selection'); setExam([]); setAnswers({}); setResult(null); setReview([]); }}>Try another exam</button>
-          <button className="primary" onClick={onBack}>Back to portal</button>
+          <button type="button" className="primary retake-btn" onClick={() => { setRetakeError(''); setRetakeTarget({ examName, subject: selectedSubject, classNumber: selectedClass }); }}>↻ Retake Test</button>
+          <button type="button" className="action-outline-accent pdf-cta-btn" disabled={downloadingPdf} onClick={triggerGuestPdf}>{downloadingPdf ? 'Preparing PDF…' : '⤓ Download Result PDF'}</button>
+          <button type="button" className="action-ghost" onClick={goGuestDashboard}>← Back to Dashboard</button>
+          <button type="button" className="action-ghost" onClick={onBack}>Back to portal</button>
         </div>
+        <ExamHistorySection
+          history={guestHistory}
+          currentAttemptId={result.attemptId || attemptId}
+          subtitle="Attempts in this session"
+          onReviewAttempt={reviewGuestAttempt}
+          onRetakeAttempt={item => { setRetakeError(''); setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass }); }}
+        />
       </div>}
     </section>
-    <footer><span style={{ fontWeight: 'bold' }}>OlympiaBee</span> · STUDENT EXAMINATION PORTAL</footer>
+    <RetakeConfirmModal
+      open={Boolean(retakeTarget)}
+      examName={retakeTarget?.examName || examName}
+      subject={retakeTarget?.subject || selectedSubject}
+      classNumber={retakeTarget?.classNumber || selectedClass}
+      busy={retaking}
+      error={retakeError}
+      onCancel={() => { setRetakeError(''); setRetakeTarget(null); }}
+      onConfirm={confirmRetake}
+    />
+    <BookmarkedQuestionsModal
+      open={showBookmarks}
+      bookmarks={guestBookmarks}
+      incorrectFromCurrent={(review || []).filter(item => item.status === 'incorrect')}
+      onBookmarkAllIncorrect={bookmarkAllGuestIncorrect}
+      onRemoveBookmark={toggleGuestBookmark}
+      onPracticeBookmarks={() => {
+        setShowBookmarks(false);
+        setPracticeQuestions(guestBookmarks.map(item => normalizePracticeQuestion(item)));
+        setPracticeMeta({ title: 'Practice Bookmarked Questions', subtitle: 'Bookmarked Questions', returnView: result ? 'result' : 'selection' });
+        setView('practice');
+      }}
+      onClose={() => setShowBookmarks(false)}
+    />
+    <AppFooter onOpenAdmin={onOpenAdmin} />
+    <ActionLoaderOverlay
+      open={Boolean(actionLoader) || retaking}
+      title={actionLoader === 'submitting' ? 'Checking your guest exam…' : 'Loading mock test questions…'}
+      subtitle="Please wait a moment while data loads from the server."
+    />
   </main>;
 }
 
-function Landing({ classes, selectedClass, onClassChange, subjects, selectedSubject, onSubjectChange, loading, error, classesError, onRetryClasses, onContinue, onGuest, theme, onToggleTheme }) {
-  const selectedSubjectInfo = subjects.find(item => item.subject === selectedSubject);
+function Landing({ classes, classCounts = {}, selectedClass, onClassChange, subjects, selectedSubject, onSubjectChange, loading, error, classesError, onRetryClasses, onContinue, onGuest, onOpenPlans, theme, onToggleTheme, onOpenAdmin, onOpenAdminSubscriptions, onOpenAdminPortal }) {
+  const selectedSubjectInfo = subjects.find(item => (item.testId || item.subject) === selectedSubject || item.subject === selectedSubject);
   const { headerScrolled, headerHidden } = useHeaderScrolled();
 
   return <main className="landing-page">
     <header className={`landing-header${headerScrolled ? ' landing-header-scrolled' : ''}${headerHidden ? ' header-hidden' : ''}`}>
-      <BrandLogo />
-      <div className="landing-header-actions"><button type="button" className="guest-entry" onClick={onGuest}>Guest exam</button><ThemeToggle theme={theme} onToggle={onToggleTheme} /></div>
+      <BrandLogo onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} label="OlympIQ Home" />
+      <div className="landing-header-actions">
+        <button type="button" className="guest-entry" onClick={onOpenPlans}>Pricing</button>
+        <button type="button" className="guest-entry" onClick={onGuest}>Guest exam</button>
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+      </div>
     </header>
     <section className="landing-content">
       <div className="landing-copy">
@@ -358,23 +2159,34 @@ function Landing({ classes, selectedClass, onClassChange, subjects, selectedSubj
           <span className="select-control">
             <select value={selectedClass} onChange={e => onClassChange(e.target.value)} disabled={loading || classes.length === 0}>
               <option value="">Select class</option>
-              {classes.map(classNumber => <option key={classNumber} value={classNumber}>Class {classNumber}</option>)}
+              {classes.map(classNumber => <option key={classNumber} value={classNumber}>Class {classNumber}{classCounts[classNumber] ? ` (${classCounts[classNumber]} tests)` : ''}</option>)}
             </select>
             <span className="select-control-arrow" aria-hidden="true" />
           </span>
         </label>
-        <label>Subject
+        <ClassPillsBar
+          items={classes}
+          classCounts={classCounts}
+          selectedClass={selectedClass}
+          onSelect={onClassChange}
+        />
+        <label>Mock Test / Subject
           <span className="select-control">
-            <select value={selectedSubject} onChange={e => onSubjectChange(e.target.value)} disabled={!selectedClass || subjects.length === 0}>
-              <option value="">Select subject</option>
-              {subjects.map(item => <option key={item.subject} value={item.subject}>{item.subject}</option>)}
+            <select value={selectedSubject} onChange={e => onSubjectChange(e.target.value)} disabled={loading || !selectedClass || subjects.length === 0}>
+              <option value="">{loading ? 'Loading mock tests…' : 'Select mock test / subject'}</option>
+              {subjects.map(item => (
+                <option key={item.testId || item.subject} value={item.testId || item.subject}>
+                  {item.testName || item.subject} ({item.count} Qs){item.accessType === 'premium' ? ' (Premium)' : ' (Free)'}
+                </option>
+              ))}
             </select>
             <span className="select-control-arrow" aria-hidden="true" />
           </span>
         </label>
+        {loading && selectedClass && <InlineLoader text={`Loading Class ${selectedClass} mock tests…`} />}
         {error && <div className="error">{error}</div>}
         {classesError && <div className="error" role="alert">{classesError}<button className="secondary retry-button" type="button" onClick={onRetryClasses}>Retry</button></div>}
-        {!loading && !classesError && classes.length === 0 && <p className="landing-help">Add a Class column to questions.xlsx and enter a class number (1–10) for each question.</p>}
+        {!loading && !classesError && classes.length === 0 && <p className="landing-help">No active mock tests found yet. Add questions and publish mock tests in the Admin Console (Classes 1–12).</p>}
         {selectedClass && subjects.length === 0 && !loading && !classesError && <p className="landing-help">No subjects are available for this class yet.</p>}
         <button className="primary full" disabled={!selectedClass || !selectedSubject} onClick={onContinue}>Continue to login →</button>
         <button type="button" className="guest-practice-link" onClick={onGuest}>Take a guest exam without login →</button>
@@ -382,14 +2194,15 @@ function Landing({ classes, selectedClass, onClassChange, subjects, selectedSubj
           <div className="landing-summary-heading"><span>✓</span><div><strong>{selectedSubject ? 'Exam selected' : 'Exam overview'}</strong><small>Check your selection before continuing</small></div></div>
           <div className="landing-summary-details">
             <div><span>Class</span><strong>{selectedClass ? `Class ${selectedClass}` : 'Choose a class'}</strong></div>
-            <div><span>Subject</span><strong>{selectedSubject || 'Choose a subject'}</strong></div>
+            <div><span>Subject</span><strong>{selectedSubjectInfo ? selectedSubjectInfo.subject : (selectedSubject || 'Choose a subject')}</strong></div>
             <div><span>Questions</span><strong>{selectedSubjectInfo ? `${selectedSubjectInfo.count} MCQs` : 'Based on subject'}</strong></div>
+            <div><span>Access</span><strong>{selectedSubjectInfo ? (selectedSubjectInfo.accessType === 'premium' ? 'Premium Plan' : 'Free Access') : 'Free / Premium'}</strong></div>
           </div>
           <p>Your exam timer starts only after you sign in and press Start Exam.</p>
         </div>
       </div>
     </section>
-    <footer><span style={{ fontWeight: 'bold' }}>OlympiaBee</span> · STUDENT EXAMINATION PORTAL</footer>
+    <AppFooter onOpenAdmin={onOpenAdmin} onOpenAdminSubscriptions={onOpenAdminSubscriptions} onOpenAdminPortal={onOpenAdminPortal} />
   </main>;
 }
 
@@ -400,12 +2213,28 @@ function App() {
   const [showAuth, setShowAuth] = useState(false);
   const [showGuest, setShowGuest] = useState(false);
   const [classes, setClasses] = useState([]);
+  const [catalogClasses, setCatalogClasses] = useState([]);
+  const [classCounts, setClassCounts] = useState({});
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedLandingSubject, setSelectedLandingSubject] = useState('');
   const [subjects, setSubjects] = useState([]);
   const [subjectPoints, setSubjectPoints] = useState([]);
+  const [dashboardAnalytics, setDashboardAnalytics] = useState(null);
+  const [examHistory, setExamHistory] = useState([]);
+  const [previousIncorrectCount, setPreviousIncorrectCount] = useState(0);
+  const [bookmarks, setBookmarks] = useState([]);
+  const [practiceQuestions, setPracticeQuestions] = useState([]);
+  const [practiceMeta, setPracticeMeta] = useState({ title: 'Practice Incorrect Questions', subtitle: 'Incorrect Questions', returnView: 'result' });
+  const [showBookmarks, setShowBookmarks] = useState(false);
+  const [reviewCommand, setReviewCommand] = useState({ filter: 'all', expandAll: true, seq: 0 });
+  const [actionNotice, setActionNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [practiceLoading, setPracticeLoading] = useState(false);
   const [view, setView] = useState('subjects');
+  const [attemptId, setAttemptId] = useState('');
   const [subject, setSubject] = useState('');
+  const [examName, setExamName] = useState('');
   const [exam, setExam] = useState([]);
   const [answers, setAnswers] = useState({});
   const [index, setIndex] = useState(0);
@@ -413,19 +2242,43 @@ function App() {
   const [seconds, setSeconds] = useState(0);
   const [result, setResult] = useState(null);
   const [review, setReview] = useState([]);
+  const [lastTimeTaken, setLastTimeTaken] = useState(null);
+  const [retakeTarget, setRetakeTarget] = useState(null);
+  const [retaking, setRetaking] = useState(false);
+  const [retakeError, setRetakeError] = useState('');
+  const [reviewingAttemptId, setReviewingAttemptId] = useState('');
+  const [performanceConfig, setPerformanceConfig] = useState(DEFAULT_PERFORMANCE_CONFIG);
+  const [showAdminConfig, setShowAdminConfig] = useState(false);
+  const [showAdminSubscriptions, setShowAdminSubscriptions] = useState(false);
+  const [showAdminPortal, setShowAdminPortal] = useState(false);
+  const [applicableOlympiads, setApplicableOlympiads] = useState([]);
+  const [selectedOlympiadFilter, setSelectedOlympiadFilter] = useState('all');
+  const [activeTestId, setActiveTestId] = useState('');
+  const [examInstructions, setExamInstructions] = useState('');
+  const [examNegativeMarks, setExamNegativeMarks] = useState(0);
+  const [examAutoSubmit, setExamAutoSubmit] = useState(true);
+  const [showPaymentHistory, setShowPaymentHistory] = useState(false);
+  const [showPublicPlans, setShowPublicPlans] = useState(false);
+  const [postLoginView, setPostLoginView] = useState('');
+  const [subscription, setSubscription] = useState(null);
+  const [availablePremiumTests, setAvailablePremiumTests] = useState([]);
+  const [lockedTest, setLockedTest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [classesLoading, setClassesLoading] = useState(true);
   const [classesAttempt, setClassesAttempt] = useState(1);
   const [classesError, setClassesError] = useState('');
   const [error, setError] = useState('');
+  const [startingExam, setStartingExam] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submissionStarted = useRef(false);
   const deadline = useRef(null);
   const deadlineAlertShown = useRef(false);
+  const examStartedAt = useRef(null);
 
   const remaining = minutes * 60 + seconds;
   const current = exam[index];
   const answered = Object.keys(answers).length;
+  const bookmarkedIds = new Set(bookmarks.map(item => String(item.questionId)));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -475,8 +2328,16 @@ function App() {
         student ? request(`/dashboard?class=${selectedClass}`) : Promise.resolve({ subjects: [] })
       ]);
       setSubjects(subjectData.subjects);
+      const nextOlympiads = Array.isArray(subjectData.olympiads) ? subjectData.olympiads : [];
+      setApplicableOlympiads(nextOlympiads);
+      setSelectedOlympiadFilter(curr => (curr === 'all' || nextOlympiads.some(o => o.code === curr) ? curr : 'all'));
       setSubjectPoints(dashboardData.subjects || []);
-      setSelectedLandingSubject(current => subjectData.subjects.some(item => item.subject === current) ? current : '');
+      setDashboardAnalytics(dashboardData.analytics || null);
+      setExamHistory(dashboardData.examHistory || []);
+      setPreviousIncorrectCount(Number(dashboardData.previousIncorrectCount || 0));
+      if (dashboardData.subscription !== undefined) setSubscription(dashboardData.subscription);
+      if (Array.isArray(dashboardData.availablePremiumTests)) setAvailablePremiumTests(dashboardData.availablePremiumTests);
+      setSelectedLandingSubject(current => subjectData.subjects.some(item => (item.testId || item.subject) === current || item.subject === current) ? current : '');
     }
     catch (err) { setError(err.message); }
     finally { setLoading(false); }
@@ -489,7 +2350,9 @@ function App() {
       setClassesAttempt(attempt);
       try {
         const data = await request('/classes');
-        setClasses(data.classes);
+        setClasses(data.classes || []);
+        setCatalogClasses(Array.isArray(data.catalogClasses) ? data.catalogClasses : []);
+        setClassCounts(data.classCounts || {});
         setSelectedClass(current => data.classes.some(value => String(value) === current)
           ? current
           : String(data.classes[0] || ''));
@@ -507,40 +2370,309 @@ function App() {
     }
   }
 
+  async function refreshSubscription() {
+    if (!localStorage.getItem('examly_token')) return;
+    try {
+      const data = await request('/subscription/me');
+      setSubscription(data.subscription || null);
+      await loadSubjects();
+    } catch {}
+  }
+
   useEffect(() => {
     const token = localStorage.getItem('examly_token');
     if (!token) { setLoading(false); return; }
-    request('/me').then(data => setStudent(data.student)).catch(() => localStorage.removeItem('examly_token')).finally(() => setLoading(false));
+    request('/me').then(data => {
+      setStudent(data.student);
+      setSubscription(data.subscription || null);
+    }).catch(() => localStorage.removeItem('examly_token')).finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => { loadClasses(); }, []);
+  useEffect(() => {
+    loadClasses();
+    preloadLogoDataUrl(olympIqLogo);
+    request('/config/performance')
+      .then(data => {
+        if (Array.isArray(data?.thresholds) && data.thresholds.length) {
+          setPerformanceConfig({
+            examNameTemplate: data.examNameTemplate || DEFAULT_PERFORMANCE_CONFIG.examNameTemplate,
+            thresholds: data.thresholds
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
   useEffect(() => { if (selectedClass) loadSubjects(); }, [student, selectedClass]);
 
-  async function beginExam(name) {
+  useEffect(() => {
+    if (!student) { setBookmarks([]); return; }
+    request('/bookmarks')
+      .then(data => setBookmarks(data.bookmarks || []))
+      .catch(() => {});
+  }, [student]);
+
+  async function toggleBookmark(item) {
+    const questionId = String(item?.questionId || item?.id || '').trim();
+    if (!questionId) return;
+    try {
+      const data = await request('/bookmarks/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ questionId })
+      });
+      setBookmarks(data.bookmarks || []);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function bookmarkAllIncorrect() {
+    const ids = (review || []).filter(item => item.status === 'incorrect').map(item => item.questionId).filter(Boolean);
+    if (!ids.length) return;
+    try {
+      const data = await request('/bookmarks/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ questionIds: ids })
+      });
+      setBookmarks(data.bookmarks || []);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function handleReviewAllAnswers() {
+    setActionNotice('');
+    setReviewCommand(prev => ({ filter: 'all', expandAll: true, seq: prev.seq + 1 }));
+    setTimeout(() => {
+      document.getElementById('answer-review-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  }
+
+  async function handlePracticeIncorrect({ fromDashboard = false } = {}) {
+    setActionNotice('');
+    setActionError('');
+    const currentIncorrect = !fromDashboard
+      ? (review || [])
+          .filter(item => item.status === 'incorrect')
+          .map(item => ({
+            questionId: String(item.questionId),
+            classNumber: Number(selectedClass),
+            subject,
+            question: item.question,
+            options: item.options,
+            correctOption: item.correctOption,
+            correctAnswer: item.correctAnswer,
+            explanation: item.explanation,
+            marks: item.maxMarks || 1
+          }))
+      : [];
+
+    if (currentIncorrect.length) {
+      setPracticeQuestions(currentIncorrect);
+      setPracticeMeta({
+        title: 'Practice Incorrect Questions',
+        subtitle: `${subject} · Missed Questions`,
+        returnView: 'result'
+      });
+      setView('practice');
+      return;
+    }
+
+    setPracticeLoading(true);
+    try {
+      const query = selectedClass ? `?class=${selectedClass}` : '';
+      const data = await request(`/practice/incorrect${query}`);
+      const list = data.questions || [];
+      if (!list.length) {
+        if (fromDashboard) setError('Great job! You have no previous incorrect questions to practice.');
+        else setActionNotice('Great job! You have no incorrect questions to practice right now.');
+        return;
+      }
+      setPracticeQuestions(list);
+      setPracticeMeta({
+        title: 'Practice Incorrect Questions',
+        subtitle: `Class ${selectedClass} · Previous Incorrect Answers`,
+        returnView: fromDashboard ? 'subjects' : 'result'
+      });
+      setView('practice');
+    } catch (err) {
+      if (fromDashboard) setError(err.message);
+      else setActionError(err.message || 'Could not load previous incorrect questions.');
+    } finally {
+      setPracticeLoading(false);
+    }
+  }
+
+  function triggerStudentPdf() {
+    runResultPdfDownload({
+      result,
+      review,
+      performanceConfig,
+      fallback: {
+        studentName: student?.name || 'Student',
+        examName,
+        classNumber: selectedClass,
+        subject,
+        totalQuestions: exam.length,
+        timeTaken: formatDuration(lastTimeTaken)
+      },
+      setBusy: setDownloadingPdf,
+      setNotice: setActionNotice,
+      setError: setActionError
+    });
+  }
+
+  function goBackToDashboard() {
+    setView('subjects');
+    setAttemptId('');
+    setExam([]);
+    setExamName('');
+    setAnswers({});
+    setResult(null);
+    setReview([]);
+    setLastTimeTaken(null);
+    setActionNotice('');
+    setActionError('');
+    deadline.current = null;
+    examStartedAt.current = null;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    loadSubjects();
+  }
+
+  async function beginExam(name, targetClass = selectedClass, testId = '') {
+    if (!name || startingExam) return;
+    const resolvedClass = targetClass || selectedClass;
+    setStartingExam(true);
     setError('');
     try {
-      const data = await request(`/exam/${encodeURIComponent(name)}?class=${selectedClass}`);
+      const testQuery = testId ? `&testId=${encodeURIComponent(testId)}` : '';
+      const data = await request(`/exam/${encodeURIComponent(name)}?class=${resolvedClass}${testQuery}`);
       if (!data.questions.length) throw new Error('There are no questions for this subject yet.');
       submissionStarted.current = false;
       deadline.current = null;
       deadlineAlertShown.current = false;
-      setSubject(name); setExam(data.questions); setAnswers({}); setIndex(0); setResult(null); setReview([]);
+      examStartedAt.current = null;
+      setLastTimeTaken(null);
+      setActionNotice('');
+      setLockedTest(null);
+      setSelectedClass(String(resolvedClass));
+      setActiveTestId(data.testId || testId || '');
+      setExamInstructions(data.instructions || '');
+      setExamNegativeMarks(Number(data.negativeMarks || 0));
+      setExamAutoSubmit(data.autoSubmit !== false);
+      setAttemptId(data.attemptId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      setSubject(name); setExamName(data.examName || `${name} Exam`); setExam(data.questions); setAnswers({}); setIndex(0); setResult(null); setReview([]);
       setMinutes(data.durationMinutes || 5); setSeconds(0); setView('instructions');
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      if (err.code === 'PREMIUM_REQUIRED') {
+        const meta = subjects.find(item => (testId ? item.testId === testId : item.subject === name)) || err.data?.test || { subject: name, classNumber: Number(resolvedClass) };
+        if (err.data?.subscription) setSubscription(err.data.subscription);
+        setLockedTest(meta);
+        setView('premium-gate');
+        return;
+      }
+      setError(err.message);
+    } finally {
+      setStartingExam(false);
+    }
   }
 
-  async function submitExam() {
+  async function retakeTest() {
+    const targetSubject = retakeTarget?.subject || subject;
+    const targetClass = retakeTarget?.classNumber || selectedClass;
+    if (!targetSubject || !targetClass || retaking) return;
+    setRetaking(true);
+    setRetakeError('');
+    setError('');
+    try {
+      const data = await request(`/exam/${encodeURIComponent(targetSubject)}?class=${targetClass}`);
+      if (!data.questions.length) throw new Error('There are no questions for this subject yet.');
+      submissionStarted.current = false;
+      deadline.current = null;
+      deadlineAlertShown.current = false;
+      examStartedAt.current = Date.now();
+      setSelectedClass(String(targetClass));
+      setSubject(targetSubject);
+      setLastTimeTaken(null);
+      setActionNotice('');
+      setActionError('');
+      setAttemptId(data.attemptId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      setExamName(data.examName || `${targetSubject} Exam`);
+      setExam(data.questions);
+      setAnswers({});
+      setIndex(0);
+      setResult(null);
+      setReview([]);
+      setMinutes(data.durationMinutes || 5);
+      setSeconds(0);
+      setRetakeTarget(null);
+      setView('exam');
+    } catch (err) {
+      if (err.code === 'PREMIUM_REQUIRED') {
+        const meta = subjects.find(item => item.subject === targetSubject) || err.data?.test || { subject: targetSubject, classNumber: Number(targetClass) };
+        if (err.data?.subscription) setSubscription(err.data.subscription);
+        setRetakeTarget(null);
+        setLockedTest(meta);
+        setView('premium-gate');
+        return;
+      }
+      setRetakeError(err.message || 'Could not start a new exam attempt.');
+    } finally {
+      setRetaking(false);
+    }
+  }
+
+  async function reviewAttempt(item) {
+    if (!item?.attemptId || reviewingAttemptId) return;
+    setReviewingAttemptId(item.attemptId);
+    setError('');
+    setActionError('');
+    try {
+      const data = await request(`/attempts/${encodeURIComponent(item.attemptId)}`);
+      const nextResult = data.result;
+      if (nextResult?.classNumber) setSelectedClass(String(nextResult.classNumber));
+      if (nextResult?.subject) setSubject(nextResult.subject);
+      setAttemptId(nextResult?.attemptId || item.attemptId);
+      setExamName(nextResult?.examName || item.examName || `${item.subject} Exam`);
+      setExam([]);
+      setAnswers({});
+      setResult(nextResult);
+      setReview(data.review || []);
+      setLastTimeTaken(nextResult?.timeTakenSeconds ?? item.timeTakenSeconds ?? null);
+      setActionNotice('');
+      setView('result');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setError(err.message || 'Could not load that exam attempt.');
+    } finally {
+      setReviewingAttemptId('');
+    }
+  }
+
+  async function submitExam({ autoSubmitted = false } = {}) {
     if (submissionStarted.current || submitting || !exam.length) return;
     submissionStarted.current = true;
     setSubmitting(true); setError('');
+    const elapsedSeconds = examStartedAt.current ? Math.max(0, Math.round((Date.now() - examStartedAt.current) / 1000)) : null;
+    setLastTimeTaken(elapsedSeconds);
     try {
       const data = await request('/exam/submit', {
         method: 'POST', body: JSON.stringify({
-          subject, class: Number(selectedClass), answers: exam.map((q, i) => ({ questionId: q.id, selected: answers[i] || '' }))
+          attemptId,
+          testId: activeTestId,
+          subject,
+          class: Number(selectedClass),
+          timeTakenSeconds: elapsedSeconds,
+          answers: exam.map((q, i) => ({ questionId: q.id, selected: answers[i] || '' }))
         })
       });
       setResult(data.result);
       setReview(data.review || []);
+      setActionNotice(autoSubmitted ? 'Time ended — your exam was submitted automatically.' : '');
+      setExamHistory(prev => {
+        const nextId = data.result?.attemptId || attemptId;
+        if (nextId && prev.some(entry => entry.attemptId === nextId)) return prev;
+        return [data.result, ...prev];
+      });
       setView('result');
     } catch (err) {
       submissionStarted.current = false;
@@ -549,28 +2681,31 @@ function App() {
     finally { setSubmitting(false); }
   }
 
-  useEffect(() => {
-    if (view !== 'exam') return;
-    if (deadline.current === null) deadline.current = Date.now() + remaining * 1000;
-    if (Date.now() >= deadline.current) {
+  useExamCountdown({
+    active: view === 'exam',
+    remainingSeconds: remaining,
+    deadlineRef: deadline,
+    onExpire: payload => {
+      if (payload?.tickSeconds !== undefined) {
+        setMinutes(Math.floor(payload.tickSeconds / 60));
+        setSeconds(payload.tickSeconds % 60);
+        return;
+      }
+      setMinutes(0);
+      setSeconds(0);
       if (!deadlineAlertShown.current) {
         deadlineAlertShown.current = true;
-        alert('Time has ended. Your exam is being submitted automatically.');
       }
-      submitExam();
-      return;
+      if (examAutoSubmit) {
+        submitExam({ autoSubmitted: true });
+      }
     }
-    const timer = setTimeout(() => {
-      const remainingSeconds = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
-      setMinutes(Math.floor(remainingSeconds / 60));
-      setSeconds(remainingSeconds % 60);
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [view, minutes, seconds]);
+  });
 
   function logout() {
     localStorage.removeItem('examly_token');
-    setStudent(null); setShowAuth(false); setView('subjects'); setExam([]); setAnswers({}); setResult(null); setReview([]);
+    examStartedAt.current = null;
+    setStudent(null); setShowAuth(false); setShowPublicPlans(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setResult(null); setReview([]); setLastTimeTaken(null); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
   }
 
   if (classesLoading || (!student && loading)) return <div className="loading-screen" role="status" aria-live="polite">
@@ -579,31 +2714,143 @@ function App() {
     <span>This can take a little longer if the server has been idle.</span>
   </div>;
 
-  if (!student) return showGuest
-    ? <GuestExam classes={classes} subjects={subjects} theme={theme} onToggleTheme={toggleTheme} onBack={() => setShowGuest(false)} />
-    : showAuth
-      ? <Auth onLogin={studentData => { setStudent(studentData); setShowAuth(false); beginExam(selectedLandingSubject); }} onBack={() => setShowAuth(false)} theme={theme} onToggleTheme={toggleTheme} />
-      : <Landing
-        classes={classes}
-        selectedClass={selectedClass}
-        onClassChange={value => { setSelectedClass(value); setSelectedLandingSubject(''); setSubjects([]); }}
-        subjects={subjects}
-        selectedSubject={selectedLandingSubject}
-        onSubjectChange={setSelectedLandingSubject}
-        loading={loading}
-        error={error}
-        classesError={classesError}
-        onRetryClasses={loadClasses}
-        onContinue={() => setShowAuth(true)}
-        onGuest={() => setShowGuest(true)}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />;
+  const adminModal = <>
+    <AdminThresholdModal
+      open={showAdminConfig}
+      initialConfig={performanceConfig}
+      onClose={() => setShowAdminConfig(false)}
+      onSaved={updated => setPerformanceConfig(updated)}
+    />
+    <AdminSubscriptionModal
+      open={showAdminSubscriptions}
+      request={request}
+      onClose={() => setShowAdminSubscriptions(false)}
+      onDataUpdated={() => {
+        loadClasses();
+        if (student) {
+          refreshSubscription();
+        } else if (selectedClass) {
+          loadSubjects();
+        }
+      }}
+    />
+  </>;
+
+  if (showAdminPortal) return <AdminPortal
+    apiBase={API}
+    request={request}
+    theme={theme}
+    onToggleTheme={toggleTheme}
+    onBack={() => {
+      setShowAdminPortal(false);
+      loadClasses();
+      if (student) refreshSubscription();
+      else if (selectedClass) loadSubjects();
+    }}
+    onCatalogUpdated={() => {
+      loadClasses();
+      if (student) refreshSubscription();
+      else if (selectedClass) loadSubjects();
+    }}
+  />;
+
+  if (!student) return <>
+    {showPublicPlans
+      ? <main className="app-shell">
+          <header className={`topbar${headerScrolled ? ' topbar-scrolled' : ''}${headerHidden ? ' header-hidden' : ''}`}>
+            <BrandLogo onClick={() => setShowPublicPlans(false)} label="Back to OlympIQ Portal" />
+            <div className="user-area">
+              <ThemeToggle theme={theme} onToggle={toggleTheme} />
+              <button type="button" className="secondary" onClick={() => { setShowPublicPlans(false); setPostLoginView('plans'); setShowAuth(true); }}>Login / Register</button>
+            </div>
+          </header>
+          <SubscriptionPlansPage
+            request={request}
+            student={null}
+            subscription={null}
+            onRequireAuth={() => { setShowPublicPlans(false); setPostLoginView('plans'); setShowAuth(true); }}
+            onBack={() => setShowPublicPlans(false)}
+          />
+          <AppFooter onOpenAdmin={() => setShowAdminConfig(true)} onOpenAdminSubscriptions={() => setShowAdminSubscriptions(true)} onOpenAdminPortal={() => setShowAdminPortal(true)} />
+        </main>
+      : showGuest
+      ? <GuestExam
+          classes={classes}
+          classCounts={classCounts}
+          subjects={subjects}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onBack={() => setShowGuest(false)}
+          onRequireAuth={(cls, subj) => {
+            setShowGuest(false);
+            if (cls) setSelectedClass(String(cls));
+            if (subj) setSelectedLandingSubject(subj);
+            setPostLoginView('plans');
+            setShowAuth(true);
+          }}
+          performanceConfig={performanceConfig}
+          onOpenAdmin={() => setShowAdminConfig(true)}
+        />
+      : showAuth
+        ? <Auth
+            onLogin={studentData => {
+              if (selectedClass) setLoading(true);
+              setStudent(studentData);
+              setShowAuth(false);
+              if (postLoginView === 'plans') {
+                setPostLoginView('');
+                setView('plans');
+              } else if (selectedLandingSubject) {
+                const matched = subjects.find(item => (item.testId || item.subject) === selectedLandingSubject || item.subject === selectedLandingSubject);
+                beginExam(matched?.subject || selectedLandingSubject, selectedClass, matched?.testId || '');
+              }
+            }}
+            onBack={() => { setShowAuth(false); setPostLoginView(''); }}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onOpenAdmin={() => setShowAdminConfig(true)}
+          />
+        : <Landing
+          classes={classes}
+          classCounts={classCounts}
+          selectedClass={selectedClass}
+          onClassChange={value => { setSelectedClass(value); setSelectedLandingSubject(''); setSubjects([]); setLoading(Boolean(value)); }}
+          subjects={subjects}
+          selectedSubject={selectedLandingSubject}
+          onSubjectChange={setSelectedLandingSubject}
+          loading={loading}
+          error={error}
+          classesError={classesError}
+          onRetryClasses={loadClasses}
+          onContinue={() => setShowAuth(true)}
+          onGuest={() => setShowGuest(true)}
+          onOpenPlans={() => setShowPublicPlans(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenAdmin={() => setShowAdminConfig(true)}
+          onOpenAdminSubscriptions={() => setShowAdminSubscriptions(true)}
+          onOpenAdminPortal={() => setShowAdminPortal(true)}
+        />}
+    {adminModal}
+    <ActionLoaderOverlay
+      open={startingExam}
+      title="Loading mock test questions…"
+      subtitle="Preparing instructions and questions for your exam."
+    />
+  </>;
 
   return <main className="app-shell">
     <header className={`topbar${headerScrolled ? ' topbar-scrolled' : ''}${headerHidden ? ' header-hidden' : ''}`}>
-      <BrandLogo />
-      <div className="user-area"><span className="avatar">{student.name?.[0]?.toUpperCase()}</span><span className="student-name">{student.name}</span><ThemeToggle theme={theme} onToggle={toggleTheme} /><button className="logout" onClick={logout}>Logout ↗</button></div>
+      <BrandLogo onClick={goBackToDashboard} label="Go to Dashboard" />
+      <div className="user-area">
+        <button type="button" className={`nav-plan-btn ${subscription?.isPremium ? 'is-premium' : ''}`} onClick={() => setView('plans')}>
+          {subscription?.isPremium ? '✦ Premium' : '★ Plans'}
+        </button>
+        <span className="avatar">{student.name?.[0]?.toUpperCase()}</span>
+        <span className="student-name">{student.name}</span>
+        <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        <button className="logout" onClick={logout}>Logout ↗</button>
+      </div>
     </header>
 
     {error && <div className="global-error">{error}<button onClick={() => setError('')}>×</button></div>}
@@ -613,76 +2860,302 @@ function App() {
       <div className="eyebrow">YOUR DASHBOARD</div>
       <h1>Hello, {student.name.split(' ')[0]}.</h1>
       <p className="muted">Choose a class to see its available subjects.</p>
-      {classes.length > 0 && <label className="class-picker">Class
-        <span className="select-control">
-          <select value={selectedClass} onChange={e => setSelectedClass(e.target.value)}>
-            {classes.map(classNumber => <option key={classNumber} value={classNumber}>Class {classNumber}</option>)}
-          </select>
-          <span className="select-control-arrow" aria-hidden="true" />
-        </span>
-      </label>}
-      <div className="section-head"><h2>Your points by subject</h2><span>Cumulative points</span></div>
-      {subjects.length > 0 && <div className="points-grid">{subjects.map(s => {
-        const score = subjectPoints.find(item => item.subject === s.subject);
-        return <div className="points-card" key={s.subject}>
-          <span className="points-subject">{s.subject}</span>
-          <strong>{score?.points ?? 0}<small> / {score?.totalPoints ?? 0} pts</small></strong>
-          <span className="points-attempts">{score?.exams ?? 0} submissions</span>
-        </div>;
-      })}</div>}
-      <div className="section-head"><h2>Available subjects</h2><span>{subjects.length} subjects</span></div>
-      {loading ? <div className="empty">Loading subjects…</div> : classesError ? <div className="empty">Could not load classes. Use Retry above.</div> : classes.length === 0 ? <div className="empty">Add a Class column to questions.xlsx and enter a class number (1–10) for each question. Classes and subjects will appear here automatically.</div> : subjects.length === 0 ? <div className="empty">No subjects found for Class {selectedClass}. Add questions for this class in questions.xlsx.</div> :
-        <div className="subject-grid">{subjects.map((s, i) => <button className="subject-card" key={s.subject} onClick={() => beginExam(s.subject)}>
-          <span className={`subject-icon c${i % 4}`}>{['◈', '⌬', '✳', '∑'][i % 4]}</span><strong>{s.subject}</strong><span>{s.count} MCQ questions <b>→</b></span>
-        </button>)}</div>}
-      <div className="note">Your exam results are recorded with your student account.</div>
+      {classes.length > 0 && <div className="dashboard-class-bar">
+        <label className="class-picker">Class
+          <span className="select-control">
+            <select value={selectedClass} onChange={e => { const val = e.target.value; setSelectedClass(val); setLoading(Boolean(val)); }}>
+              {(catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes).map(classNumber => (
+                <option key={classNumber} value={classNumber}>
+                  Class {classNumber}{classCounts[classNumber] ? ` (${classCounts[classNumber]} tests)` : ' (0 tests)'}
+                </option>
+              ))}
+            </select>
+            <span className="select-control-arrow" aria-hidden="true" />
+          </span>
+        </label>
+        <ClassPillsBar
+          items={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus) : classes}
+          classCounts={classCounts}
+          selectedClass={selectedClass}
+          showEmpty
+          onSelect={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+        />
+      </div>}
+      {loading && !classesError && (classes.length > 0 || classesLoading) ? (
+        <DataLoaderCard
+          title={selectedClass ? `Loading Class ${selectedClass} dashboard…` : 'Loading your dashboard…'}
+          subtitle="Fetching available mock tests, points, analytics, membership status, and exam history."
+        />
+      ) : (
+        <>
+          <MembershipSummaryCard
+            subscription={subscription}
+            availablePremiumTests={availablePremiumTests}
+            onOpenPlans={() => setView('plans')}
+            onOpenHistory={() => setShowPaymentHistory(true)}
+            onStartPremiumTest={test => beginExam(test.subject, test.classNumber, test.testId)}
+          />
+          <div className="section-head"><h2>Your points by subject</h2><span>Cumulative points</span></div>
+          {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map(subjectName => {
+            const score = subjectPoints.find(item => item.subject === subjectName);
+            return <div className="points-card" key={subjectName}>
+              <span className="points-subject">{subjectName}</span>
+              <strong>{score?.points ?? 0}<small> / {score?.totalPoints ?? 0} pts</small></strong>
+              <span className="points-attempts">{score?.exams ?? 0} submissions</span>
+            </div>;
+          })}</div>}
+          {dashboardAnalytics && <PerformanceAnalysisSection analytics={dashboardAnalytics} subtitle={`Class ${selectedClass} cumulative performance`} />}
+          {(previousIncorrectCount > 0 || bookmarks.length > 0) && <div className="dashboard-quick-practice">
+            {previousIncorrectCount > 0 && <button type="button" className="action-outline-accent practice-cta-btn" disabled={practiceLoading} onClick={() => handlePracticeIncorrect({ fromDashboard: true })}>
+              {practiceLoading ? 'Loading practice…' : `Practice Incorrect Questions (${previousIncorrectCount})`}
+            </button>}
+            <button type="button" className="secondary bookmark-cta-btn" onClick={() => setShowBookmarks(true)}>
+              ★ Bookmark Questions ({bookmarks.length})
+            </button>
+          </div>}
+          <ExamHistorySection
+            history={examHistory}
+            subtitle="All saved attempts"
+            onReviewAttempt={reviewAttempt}
+            onRetakeAttempt={item => { setRetakeError(''); setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass }); }}
+            reviewingAttemptId={reviewingAttemptId}
+          />
+          <div className="section-head">
+            <h2>Available mock tests &amp; subjects</h2>
+            <div className="dashboard-olympiad-filters">
+              {applicableOlympiads.length > 0 && (
+                <select
+                  aria-label="Filter by Olympiad"
+                  value={selectedOlympiadFilter}
+                  onChange={e => setSelectedOlympiadFilter(e.target.value)}
+                >
+                  <option value="all">All Olympiads ({subjects.length})</option>
+                  {applicableOlympiads.map(o => <option key={o.code} value={o.code}>{o.code} — {o.name}</option>)}
+                </select>
+              )}
+              <span>{subjects.filter(s => selectedOlympiadFilter === 'all' || String(s.olympiad || '').toUpperCase() === selectedOlympiadFilter).length} tests</span>
+            </div>
+          </div>
+          {classesError ? <div className="empty">Could not load classes. Use Retry above.</div> : classes.length === 0 ? <div className="empty">No active classes with published tests found yet. Open Admin Console to create questions &amp; publish mock tests.</div> : subjects.length === 0 ? <div className="empty">No mock tests found for Class {selectedClass}.</div> :
+            <div className="subject-grid">{subjects
+          .filter(s => selectedOlympiadFilter === 'all' || String(s.olympiad || '').toUpperCase() === selectedOlympiadFilter)
+          .map((s, i) => {
+          const isPremiumTest = s.accessType === 'premium';
+          const isLocked = Boolean(s.locked);
+          const accentIdx = i % 4;
+          const cardTitle = s.testName || s.subject;
+          const marksCount = s.totalMarks || s.count;
+          const difficultyLabel = s.difficulty ? String(s.difficulty).charAt(0).toUpperCase() + String(s.difficulty).slice(1).toLowerCase() : '';
+          return <button
+            className={`subject-card accent-${accentIdx} ${isPremiumTest ? 'is-premium-test' : ''} ${isLocked ? 'is-locked' : ''}`}
+            key={s.testId || s.subject}
+            onClick={() => beginExam(s.subject, selectedClass, s.testId)}
+            title={cardTitle}
+          >
+            <div className="subject-card-top">
+              <div className="subject-card-lead">
+                <span className={`subject-icon c${accentIdx}`}>{['◈', '⌬', '✳', '∑'][accentIdx]}</span>
+                <div className="subject-card-kicker">
+                  {s.olympiad && <span className="subject-olympiad-pill">{s.olympiad}</span>}
+                  {s.subject && s.subject !== cardTitle && <span className="subject-name-chip">{s.subject}</span>}
+                </div>
+              </div>
+              <span className={`access-badge ${isPremiumTest ? 'premium' : 'free'}`}>
+                {isLocked ? '🔒 PREMIUM' : isPremiumTest ? '✦ PREMIUM' : 'FREE'}
+              </span>
+            </div>
+            <div className="subject-card-body">
+              <strong className="subject-card-title">{cardTitle}</strong>
+              {s.chapter && <p className="subject-card-chapter" title={s.chapter}>{s.chapter}</p>}
+              <div className="subject-meta-pills">
+                <span className="subject-meta-pill"><b>{s.count}</b> Qs</span>
+                <span className="subject-meta-pill"><b>{s.durationMinutes || 5}</b> min</span>
+                <span className="subject-meta-pill"><b>{marksCount}</b> Marks</span>
+                {difficultyLabel && <span className={`subject-diff-pill diff-${String(s.difficulty).toLowerCase()}`}>{difficultyLabel}</span>}
+              </div>
+            </div>
+            <div className="subject-card-footer">
+              <span className="subject-cta-label">{isLocked ? 'Unlock Premium' : 'Start Mock Test'}</span>
+              <span className="subject-cta-arrow" aria-hidden="true">→</span>
+            </div>
+          </button>;
+        })}</div>}
+          <div className="note">Your exam results are recorded with your student account.</div>
+        </>
+      )}
     </section>}
+
+    {view === 'plans' && <SubscriptionPlansPage
+      request={request}
+      student={student}
+      subscription={subscription}
+      onRefreshSubscription={refreshSubscription}
+      onOpenPaymentHistory={() => setShowPaymentHistory(true)}
+      onBack={() => { setView('subjects'); loadSubjects(); }}
+    />}
+
+    {view === 'premium-gate' && <PremiumUpgradeGate
+      test={lockedTest}
+      subscription={subscription}
+      isAuthenticated
+      onUpgrade={() => setView('plans')}
+      onBack={() => { setLockedTest(null); setView('subjects'); }}
+    />}
 
     {view === 'instructions' && <section className="content narrow">
       <button className="back" onClick={() => setView('subjects')}>← All subjects</button>
-      <div className="eyebrow">EXAM INSTRUCTIONS</div><h1>{subject}</h1>
+      <div className="eyebrow">EXAM INSTRUCTIONS</div><h1>{examName || subject}</h1>
       <div className="instruction-card">
         <div className="instruction-line"><span>Questions</span><strong>{exam.length} MCQs</strong></div>
         <div className="instruction-line"><span>Duration</span><strong>{minutes} minutes</strong></div>
-        <div className="instruction-line"><span>Question type</span><strong>Multiple choice</strong></div>
-        <div className="instruction-line"><span>Marking</span><strong>As specified per question</strong></div>
+        <div className="instruction-line"><span>Negative Marking</span><strong>{examNegativeMarks > 0 ? `-${examNegativeMarks} per wrong answer` : 'No negative marking'}</strong></div>
+        <div className="instruction-line"><span>Timer Behavior</span><strong>{examAutoSubmit ? 'Auto-submits when timer ends' : 'Manual submit enabled'}</strong></div>
       </div>
-      <p className="muted small">The timer starts only after you press Start Exam. Your answers will be submitted automatically when the timer reaches zero.</p>
-      <button className="primary full" onClick={() => setView('exam')}>Start Exam →</button>
+      <p className="muted small">{examInstructions || 'The timer starts only after you press Start Exam. Read each question carefully before submitting.'}</p>
+      <button className="primary full" onClick={() => { examStartedAt.current = Date.now(); setView('exam'); }}>Start Exam →</button>
     </section>}
 
     {view === 'exam' && current && <section className="content narrow exam-content">
-      <div className="exam-header"><div><div className="eyebrow">{subject.toUpperCase()}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
+      <div className="exam-header"><div><div className="eyebrow">{(examName || subject).toUpperCase()}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
         <div className={`timer ${remaining <= 60 ? 'urgent' : ''}`}>◷ {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</div>
       </div>
       <div className="progress"><span style={{ width: `${((index + 1) / exam.length) * 100}%` }} /></div>
       <div className="question-card">
-        <div className="question-meta"><span>QUESTION {index + 1}</span><span>{current.marks} mark(s)</span></div>
+        <div className="question-meta">
+          <span>QUESTION {index + 1}{current.questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
+          <span>{current.marks} mark(s){Number(current.negativeMarks) > 0 ? ` · -${current.negativeMarks} neg` : ''}</span>
+        </div>
         <h2>{current.question}</h2>
-        <div className="options">{LETTERS.map(letter => <button key={letter} className={`option ${answers[index] === letter ? 'selected' : ''}`} onClick={() => setAnswers(prev => ({ ...prev, [index]: letter }))}><span className="letter">{letter}</span><span>{current.options[letter]}</span>{answers[index] === letter && <b>✓</b>}</button>)}</div>
+        {current.imageUrl && <div className="exam-question-media"><img src={current.imageUrl} alt="Question visual" /></div>}
+        {current.diagramUrl && <div className="exam-question-media"><img src={current.diagramUrl} alt="Question diagram" /></div>}
+        <div className="options">{LETTERS.map(letter => {
+          const selectedHere = isLetterSelected(answers[index], letter);
+          return <button key={letter} className={`option ${selectedHere ? 'selected' : ''}`} onClick={() => setAnswers(prev => ({ ...prev, [index]: nextOptionAnswerValue(prev[index], letter, current.questionType) }))}><span className="letter">{letter}</span><span>{current.options[letter]}</span>{selectedHere && <b>✓</b>}</button>;
+        })}</div>
       </div>
       <div className="exam-controls"><button className="secondary" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>← Previous</button><span>{answered} of {exam.length} answered</span>{index < exam.length - 1 ? <button className="primary" onClick={() => setIndex(i => i + 1)}>Next →</button> : <button className="primary" disabled={submitting} onClick={() => { if (confirm('Submit your exam?')) submitExam() }}>Submit exam</button>}</div>
       <div className="question-dots">{exam.map((_, i) => <button key={i} className={`${index === i ? 'active' : ''} ${answers[i] ? 'done' : ''}`} onClick={() => setIndex(i)}>{i + 1}</button>)}</div>
     </section>}
 
+    {view === 'practice' && <PracticeSessionView
+      questions={practiceQuestions}
+      title={practiceMeta.title}
+      subtitle={practiceMeta.subtitle}
+      bookmarkedIds={bookmarkedIds}
+      onToggleBookmark={toggleBookmark}
+      onBackToResult={practiceMeta.returnView === 'result' && result ? () => setView('result') : null}
+      onBackToDashboard={goBackToDashboard}
+    />}
+
     {view === 'result' && result && <section className="content narrow result-content">
       {result.percentage >= 80 && result.percentage <= 100 && <ConfettiCelebration />}
       <div className="result-icon">✓</div><div className="eyebrow">EXAM SUBMITTED</div><h1>Well done, {student.name.split(' ')[0]}.</h1>
-      <div className="result-card"><div className="grade">{result.grade}</div><div className="score">{result.marksObtained}<span> / {result.totalMarks}</span></div><p className="muted">Marks obtained</p>
-        <div className="result-stats"><div><strong>{result.percentage}%</strong><span>Percentage</span></div><div><strong>{result.correct}</strong><span>Correct</span></div><div><strong>{result.attempted}</strong><span>Attempted</span></div></div>
+      <ResultSummaryCard
+        result={result}
+        performanceConfig={performanceConfig}
+        fallback={{
+          studentName: student.name,
+          examName,
+          classNumber: selectedClass,
+          subject,
+          totalQuestions: exam.length,
+          timeTakenSeconds: lastTimeTaken
+        }}
+      />
+      <ReviewPracticeActions
+        incorrectCount={(review || []).filter(item => item.status === 'incorrect').length || previousIncorrectCount}
+        bookmarkCount={bookmarks.length}
+        downloadingPdf={downloadingPdf}
+        loadingPractice={practiceLoading}
+        onDownloadPdf={triggerStudentPdf}
+        onRetake={() => { setRetakeError(''); setRetakeTarget({ examName, subject, classNumber: selectedClass }); }}
+        onReviewAll={handleReviewAllAnswers}
+        onPracticeIncorrect={() => handlePracticeIncorrect({ fromDashboard: false })}
+        onOpenBookmarks={() => setShowBookmarks(true)}
+        onBackToDashboard={goBackToDashboard}
+        notice={actionNotice}
+        actionError={actionError}
+      />
+      <PerformanceAnalysisSection
+        analytics={buildFallbackAnalytics(result, {
+          subject,
+          totalQuestions: exam.length,
+          timeTakenSeconds: lastTimeTaken
+        })}
+        subtitle="This exam attempt"
+      />
+      <AnswerReviewSection
+        review={review}
+        bookmarkedIds={bookmarkedIds}
+        onToggleBookmark={toggleBookmark}
+        reviewCommand={reviewCommand}
+        emptyFallbackMessage="Summary restored from saved records. Detailed per-question review is recorded for newly submitted attempts."
+      />
+      <p className="muted small">Your result has been saved to the administrator&apos;s results Excel file.</p>
+      <div className="result-actions">
+        <button type="button" className="primary retake-btn" onClick={() => { setRetakeError(''); setRetakeTarget({ examName, subject, classNumber: selectedClass }); }}>↻ Retake Test</button>
+        <button type="button" className="action-outline-accent pdf-cta-btn" disabled={downloadingPdf} onClick={triggerStudentPdf}>{downloadingPdf ? 'Preparing PDF…' : '⤓ Download Result PDF'}</button>
+        <button type="button" className="action-ghost" onClick={goBackToDashboard}>← Back to Dashboard</button>
       </div>
-      {review.length > 0 && <section className="answer-review">
-        <h2>Review incorrect answers</h2>
-        {review.map((item, i) => <article className="answer-review-item" key={`${i}-${item.question}`}>
-          <h3>{i + 1}. {item.question}</h3>
-          <p className="review-your-answer">Your answer: {item.yourAnswer}</p>
-          <p className="review-correct-answer">Correct answer: {item.correctAnswer}</p>
-        </article>)}
-      </section>}
-      <p className="muted small">Your result has been saved to the administrator's results Excel file.</p>
-      <button className="primary full" onClick={() => { setView('subjects'); setExam([]); setAnswers({}); setResult(null); setReview([]); loadSubjects(); }}>Back to dashboard</button>
+      <ExamHistorySection
+        history={examHistory}
+        currentAttemptId={result.attemptId || attemptId}
+        subtitle="All saved attempts"
+        onReviewAttempt={reviewAttempt}
+        onRetakeAttempt={item => { setRetakeError(''); setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass }); }}
+        reviewingAttemptId={reviewingAttemptId}
+      />
     </section>}
-    <footer><span style={{ fontWeight: 'bold' }}>OlympiaBee</span> · STUDENT EXAMINATION PORTAL</footer>
+    <RetakeConfirmModal
+      open={Boolean(retakeTarget)}
+      examName={retakeTarget?.examName || examName}
+      subject={retakeTarget?.subject || subject}
+      classNumber={retakeTarget?.classNumber || selectedClass}
+      busy={retaking}
+      error={retakeError}
+      onCancel={() => { setRetakeError(''); setRetakeTarget(null); }}
+      onConfirm={retakeTest}
+    />
+    <BookmarkedQuestionsModal
+      open={showBookmarks}
+      bookmarks={bookmarks}
+      incorrectFromCurrent={(review || []).filter(item => item.status === 'incorrect')}
+      onBookmarkAllIncorrect={bookmarkAllIncorrect}
+      onRemoveBookmark={toggleBookmark}
+      onPracticeBookmarks={() => {
+        setShowBookmarks(false);
+        setPracticeQuestions(bookmarks);
+        setPracticeMeta({
+          title: 'Practice Bookmarked Questions',
+          subtitle: 'Bookmarked Questions',
+          returnView: view === 'result' && result ? 'result' : 'subjects'
+        });
+        setView('practice');
+      }}
+      onClose={() => setShowBookmarks(false)}
+    />
+    <PaymentHistoryModal
+      open={showPaymentHistory}
+      request={request}
+      onClose={() => setShowPaymentHistory(false)}
+    />
+    <AppFooter onOpenAdmin={() => setShowAdminConfig(true)} onOpenAdminSubscriptions={() => setShowAdminSubscriptions(true)} onOpenAdminPortal={() => setShowAdminPortal(true)} />
+    {adminModal}
+    <ActionLoaderOverlay
+      open={startingExam || submitting || Boolean(reviewingAttemptId) || practiceLoading || retaking}
+      title={
+        submitting
+          ? 'Checking & saving your exam…'
+          : reviewingAttemptId
+            ? 'Loading exam result & review…'
+            : practiceLoading
+              ? 'Loading practice questions…'
+              : retaking
+                ? 'Preparing a fresh exam attempt…'
+                : 'Loading mock test questions…'
+      }
+      subtitle="Please wait a moment while data loads from the server."
+    />
   </main>;
 }
 

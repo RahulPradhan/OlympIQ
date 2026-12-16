@@ -1,0 +1,30 @@
+{
+  "examNameTemplate": "{subject} Exam",
+  "thresholds": [
+    {
+      "minPercentage": 90,
+      "label": "Excellent",
+      "message": "Wonderful work! You showed an amazing understanding of this topic."
+    },
+    {
+      "minPercentage": 75,
+      "label": "Very Good",
+      "message": "Great job! Your focus and effort really paid off."
+    },
+    {
+      "minPercentage": 60,
+      "label": "Good",
+      "message": "Nice work! You are doing well and learning steadily."
+    },
+    {
+      "minPercentage": 40,
+      "label": "Keep Practicing",
+      "message": "Good try! A little more practice will make this even easier."
+    },
+    {
+      "minPercentage": 0,
+      "label": "Needs More Practice",
+      "message": "Great effort for trying! Every practice helps you learn and grow."
+    }
+  ]
+}

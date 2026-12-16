@@ -1,0 +1,1186 @@
+import { useEffect, useState } from 'react';
+import { AdminQuestionBankTab, AdminCatalogTab, downloadWithAdminAuth } from './AdminCatalogImport.jsx';
+import { formatDateTime, formatShortDate } from './SubscriptionViews.jsx';
+
+function formatInr(amount) {
+  const num = Number(amount || 0);
+  return `₹${num.toLocaleString('en-IN')}`;
+}
+
+function MockTestBuilderTab({ request, adminHeaders, catalog, canWrite, onChanged }) {
+  const [tests, setTests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const [editingTestId, setEditingTestId] = useState('');
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [previewTest, setPreviewTest] = useState(null);
+
+  const emptyForm = {
+    testName: '',
+    classNumber: 5,
+    olympiad: 'NSO',
+    subject: 'Science',
+    chapter: '',
+    creationMode: 'manual',
+    questionCount: 5,
+    durationMinutes: 30,
+    marksPerQuestion: '',
+    negativeMarks: 0,
+    difficulty: 'mixed',
+    accessType: 'free',
+    publishedStatus: 'draft',
+    instructions: 'Read every question carefully. No negative marking unless specified above. Timer auto-submits when time ends.',
+    randomizeQuestions: true,
+    randomizeOptions: false,
+    autoSubmit: true,
+    showExplanationAfterSubmit: true,
+    questionIds: [],
+    autoRules: [{ chapter: '', difficulty: 'mixed', count: 5 }]
+  };
+
+  const [form, setForm] = useState(emptyForm);
+  const [poolQuestions, setPoolQuestions] = useState([]);
+  const [poolLoading, setPoolLoading] = useState(false);
+  const [poolSearch, setPoolSearch] = useState('');
+
+  async function loadTests() {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await request('/admin/mock-tests', { headers: adminHeaders });
+      setTests(data.tests || []);
+    } catch (err) {
+      setError(err.message || 'Could not load mock tests.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadTests();
+  }, []);
+
+  async function loadCandidatePool(cls, subj, olymp) {
+    if (!cls || !subj) { setPoolQuestions([]); return; }
+    setPoolLoading(true);
+    try {
+      const params = new URLSearchParams({
+        class: String(cls),
+        subject: subj.trim(),
+        status: 'published',
+        limit: '500'
+      });
+      if (olymp) params.set('olympiad', olymp);
+      const data = await request(`/admin/questions?${params.toString()}`, { headers: adminHeaders });
+      // If olympiad filter returned empty, also allow general questions in that class/subject
+      if ((!data.questions || !data.questions.length) && olymp) {
+        const fallbackParams = new URLSearchParams({ class: String(cls), subject: subj.trim(), status: 'published', limit: '500' });
+        const fallback = await request(`/admin/questions?${fallbackParams.toString()}`, { headers: adminHeaders });
+        setPoolQuestions(fallback.questions || []);
+      } else {
+        setPoolQuestions(data.questions || []);
+      }
+    } catch {
+      setPoolQuestions([]);
+    } finally {
+      setPoolLoading(false);
+    }
+  }
+
+  function startNewTest() {
+    setEditingTestId('');
+    setForm(emptyForm);
+    setShowBuilder(true);
+    loadCandidatePool(emptyForm.classNumber, emptyForm.subject, emptyForm.olympiad);
+  }
+
+  async function startEditTest(test) {
+    setBusy(true); setError('');
+    try {
+      const data = await request(`/admin/mock-tests/${encodeURIComponent(test.testId)}`, { headers: adminHeaders });
+      const full = data.test;
+      setEditingTestId(full.testId);
+      setForm({
+        testName: full.testName,
+        classNumber: full.classNumber,
+        olympiad: full.olympiad || '',
+        subject: full.subject,
+        chapter: full.chapter || '',
+        creationMode: full.creationMode || 'manual',
+        questionCount: full.questionCount || 5,
+        durationMinutes: full.durationMinutes || 15,
+        marksPerQuestion: full.marksPerQuestion ?? '',
+        negativeMarks: full.negativeMarks ?? 0,
+        difficulty: full.difficulty || 'mixed',
+        accessType: full.accessType || 'free',
+        publishedStatus: full.publishedStatus ? 'published' : 'draft',
+        instructions: full.instructions || '',
+        randomizeQuestions: Boolean(full.randomizeQuestions),
+        randomizeOptions: Boolean(full.randomizeOptions),
+        autoSubmit: full.autoSubmit !== false,
+        showExplanationAfterSubmit: full.showExplanationAfterSubmit !== false,
+        questionIds: (full.questions || []).map(q => q.questionId),
+        autoRules: [{ chapter: full.chapter || '', difficulty: full.difficulty || 'mixed', count: full.questionCount || 5 }]
+      });
+      setShowBuilder(true);
+      await loadCandidatePool(full.classNumber, full.subject, '');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runAutoSelect() {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await request('/admin/mock-tests/auto-select', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          classNumber: form.classNumber,
+          olympiad: form.olympiad,
+          subject: form.subject,
+          chapter: form.chapter,
+          difficulty: form.difficulty,
+          rules: form.autoRules
+        })
+      });
+      const picked = res.questions || [];
+      const ids = picked.map(q => q.questionId);
+      setForm(prev => ({
+        ...prev,
+        questionIds: ids,
+        questionCount: ids.length
+      }));
+      if (picked.length) {
+        setNotice(`Auto-selected ${picked.length} unique published questions matching your rules.`);
+      } else {
+        setError('No published questions matched those class/subject/chapter/difficulty rules.');
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleQuestionId(qId) {
+    setForm(prev => {
+      const exists = prev.questionIds.includes(qId);
+      const nextIds = exists ? prev.questionIds.filter(id => id !== qId) : [...prev.questionIds, qId];
+      return { ...prev, questionIds: nextIds, questionCount: nextIds.length };
+    });
+  }
+
+  async function saveTest(publishOverride) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const payload = {
+        ...form,
+        publishedStatus: publishOverride || form.publishedStatus
+      };
+      if (editingTestId) {
+        await request(`/admin/mock-tests/${encodeURIComponent(editingTestId)}`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify(payload)
+        });
+        setNotice(`Updated Mock Test "${form.testName}".`);
+      } else {
+        await request('/admin/mock-tests', {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify(payload)
+        });
+        setNotice(`Created Mock Test "${form.testName}".`);
+      }
+      setShowBuilder(false);
+      await loadTests();
+      onChanged?.();
+    } catch (err) {
+      setError(err.message || 'Could not save mock test.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function togglePublish(test) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const nextStatus = test.publishedStatus ? 'draft' : 'published';
+      await request(`/admin/mock-tests/${encodeURIComponent(test.testId)}`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({ publishedStatus: nextStatus })
+      });
+      setNotice(`Mock Test "${test.testName}" is now ${nextStatus}.`);
+      await loadTests();
+      onChanged?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteTest(test) {
+    if (!window.confirm(`Delete Mock Test "${test.testName}"?`)) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await request(`/admin/mock-tests/${encodeURIComponent(test.testId)}`, {
+        method: 'DELETE',
+        headers: adminHeaders
+      });
+      setNotice(`Deleted Mock Test "${test.testName}".`);
+      await loadTests();
+      onChanged?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const applicableOlympiads = (catalog?.olympiads || []).filter(o => o.activeStatus && o.applicableClasses.includes(Number(form.classNumber)));
+  const selectedQuestionObjects = poolQuestions.filter(q => form.questionIds.includes(q.questionId));
+  const computedTotalMarks = (selectedQuestionObjects.length ? selectedQuestionObjects : form.questionIds).reduce((sum, item) => {
+    const qMarks = form.marksPerQuestion !== '' && Number(form.marksPerQuestion) > 0
+      ? Number(form.marksPerQuestion)
+      : Number(item?.marks || 1);
+    return sum + qMarks;
+  }, 0);
+
+  const visiblePool = poolQuestions.filter(q => {
+    if (!poolSearch.trim()) return true;
+    const ql = poolSearch.trim().toLowerCase();
+    return q.questionText.toLowerCase().includes(ql) || q.chapter.toLowerCase().includes(ql) || q.questionId.toLowerCase().includes(ql);
+  });
+
+  return (
+    <div className="admin-pane-stack">
+      <div className="admin-section-toolbar">
+        <div>
+          <h2>Mock Test Builder &amp; Exam Patterns ({tests.length})</h2>
+          <p className="muted small">Configure Manual or Automatic question selection, duration, negative marking, randomization, and access tier.</p>
+        </div>
+        {canWrite && (
+          <button type="button" className="primary" onClick={startNewTest}>+ Create New Mock Test</button>
+        )}
+      </div>
+
+      {notice && <div className="notice-banner">{notice}</div>}
+      {error && <div className="error">{error}</div>}
+
+      {showBuilder && (
+        <div className="admin-builder-card">
+          <div className="modal-head">
+            <div>
+              <div className="eyebrow">MOCK TEST CONFIGURATION</div>
+              <h3>{editingTestId ? `Editing ${form.testName}` : 'Build New Olympiad Mock Test'}</h3>
+            </div>
+            <button type="button" className="secondary" onClick={() => setShowBuilder(false)}>Close Builder</button>
+          </div>
+
+          <div className="admin-form-grid-4">
+            <label>Test Name *<input value={form.testName} onChange={e => setForm(f => ({ ...f, testName: e.target.value }))} placeholder="Class 5 NSO Mock Set 1" required /></label>
+            <label>Class (1–12)
+              <select
+                value={form.classNumber}
+                onChange={e => {
+                  const cls = Number(e.target.value);
+                  setForm(f => ({ ...f, classNumber: cls, questionIds: [] }));
+                  loadCandidatePool(cls, form.subject, '');
+                }}
+              >
+                {Array.from({ length: 12 }, (_, i) => i + 1).map(c => <option key={c} value={c}>Class {c}</option>)}
+              </select>
+            </label>
+            <label>Olympiad Category
+              <select
+                value={form.olympiad}
+                onChange={e => {
+                  const code = e.target.value;
+                  const match = applicableOlympiads.find(o => o.code === code);
+                  setForm(f => ({
+                    ...f,
+                    olympiad: code,
+                    durationMinutes: match ? match.defaultDurationMinutes : f.durationMinutes,
+                    negativeMarks: match ? match.defaultNegativeMarks : f.negativeMarks
+                  }));
+                }}
+              >
+                <option value="">General / Non-Olympiad</option>
+                {applicableOlympiads.map(o => <option key={o.code} value={o.code}>{o.code} — {o.name}</option>)}
+              </select>
+            </label>
+            <label>Subject *
+              <div className="admin-inline-input">
+                <input
+                  value={form.subject}
+                  onChange={e => setForm(f => ({ ...f, subject: e.target.value }))}
+                  placeholder="Science"
+                />
+                <button type="button" className="secondary" onClick={() => loadCandidatePool(form.classNumber, form.subject, '')}>Load Pool</button>
+              </div>
+            </label>
+          </div>
+
+          <div className="admin-form-grid-4">
+            <label>Chapters (optional)<input value={form.chapter} onChange={e => setForm(f => ({ ...f, chapter: e.target.value }))} placeholder="All chapters" /></label>
+            <label>Duration (minutes)<input type="number" min="1" value={form.durationMinutes} onChange={e => setForm(f => ({ ...f, durationMinutes: Number(e.target.value) }))} /></label>
+            <label>Marks / Question (blank = per-Q)<input type="number" step="0.25" min="0.25" value={form.marksPerQuestion} onChange={e => setForm(f => ({ ...f, marksPerQuestion: e.target.value }))} placeholder="Use Question Marks" /></label>
+            <label>Negative Marks / Wrong<input type="number" step="0.25" min="0" value={form.negativeMarks} onChange={e => setForm(f => ({ ...f, negativeMarks: Number(e.target.value) }))} /></label>
+          </div>
+
+          <div className="admin-form-grid-3">
+            <label>Difficulty
+              <select value={form.difficulty} onChange={e => setForm(f => ({ ...f, difficulty: e.target.value }))}>
+                <option value="mixed">Mixed</option>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label>Access Tier
+              <select value={form.accessType} onChange={e => setForm(f => ({ ...f, accessType: e.target.value }))}>
+                <option value="free">Free Plan Access</option>
+                <option value="premium">Premium Plan Only</option>
+              </select>
+            </label>
+            <label>Creation Mode
+              <select value={form.creationMode} onChange={e => setForm(f => ({ ...f, creationMode: e.target.value }))}>
+                <option value="manual">Manual Mode (Pick Individual Questions)</option>
+                <option value="automatic">Automatic Mode (By Chapter &amp; Difficulty)</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="admin-pattern-checks">
+            <label className="checkbox-row"><input type="checkbox" checked={form.randomizeQuestions} onChange={e => setForm(f => ({ ...f, randomizeQuestions: e.target.checked }))} /><span>Random Question Order</span></label>
+            <label className="checkbox-row"><input type="checkbox" checked={form.randomizeOptions} onChange={e => setForm(f => ({ ...f, randomizeOptions: e.target.checked }))} /><span>Random Option Order</span></label>
+            <label className="checkbox-row"><input type="checkbox" checked={form.autoSubmit} onChange={e => setForm(f => ({ ...f, autoSubmit: e.target.checked }))} /><span>Auto Submit on Timer Expiry</span></label>
+            <label className="checkbox-row"><input type="checkbox" checked={form.showExplanationAfterSubmit} onChange={e => setForm(f => ({ ...f, showExplanationAfterSubmit: e.target.checked }))} /><span>Show Explanation After Submission</span></label>
+          </div>
+
+          <label>Test Instructions
+            <textarea rows={2} value={form.instructions} onChange={e => setForm(f => ({ ...f, instructions: e.target.value }))} />
+          </label>
+
+          {form.creationMode === 'automatic' ? (
+            <div className="admin-auto-rules-box">
+              <div className="admin-auto-head">
+                <strong>Automatic Selection Rules (Unique Questions)</strong>
+                <div className="admin-toolbar-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setForm(f => ({ ...f, autoRules: [...f.autoRules, { chapter: '', difficulty: 'mixed', count: 5 }] }))}
+                  >
+                    + Add Rule
+                  </button>
+                  <button type="button" className="primary" disabled={busy} onClick={runAutoSelect}>
+                    ⚡ Auto-Pick Questions
+                  </button>
+                </div>
+              </div>
+              {form.autoRules.map((rule, idx) => (
+                <div key={idx} className="admin-auto-rule-row">
+                  <input
+                    value={rule.chapter}
+                    placeholder="Chapter filter (blank = any)"
+                    onChange={e => setForm(f => ({ ...f, autoRules: f.autoRules.map((r, i) => (i === idx ? { ...r, chapter: e.target.value } : r)) }))}
+                  />
+                  <select
+                    value={rule.difficulty}
+                    onChange={e => setForm(f => ({ ...f, autoRules: f.autoRules.map((r, i) => (i === idx ? { ...r, difficulty: e.target.value } : r)) }))}
+                  >
+                    <option value="mixed">Any Difficulty</option>
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    value={rule.count}
+                    onChange={e => setForm(f => ({ ...f, autoRules: f.autoRules.map((r, i) => (i === idx ? { ...r, count: Number(e.target.value) } : r)) }))}
+                  />
+                  {form.autoRules.length > 1 && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setForm(f => ({ ...f, autoRules: f.autoRules.filter((_, i) => i !== idx) }))}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="admin-pool-picker">
+            <div className="admin-pool-head">
+              <strong>
+                Selected Questions: {form.questionIds.length} · Calculated Total Marks: {Number(computedTotalMarks.toFixed(2))}
+              </strong>
+              <input
+                value={poolSearch}
+                onChange={e => setPoolSearch(e.target.value)}
+                placeholder="Filter question pool by text or chapter…"
+              />
+            </div>
+            {poolLoading ? (
+              <div className="empty is-loading"><span className="loading-spinner sm" aria-hidden="true" /><span>Loading published questions for Class {form.classNumber} {form.subject}…</span></div>
+            ) : (
+              <div className="admin-pool-list">
+                {visiblePool.length === 0 ? (
+                  <p className="muted small">No published questions found for Class {form.classNumber} · {form.subject}. Add published questions first.</p>
+                ) : visiblePool.map(q => {
+                  const checked = form.questionIds.includes(q.questionId);
+                  return (
+                    <label key={q.questionId} className={`admin-pool-item ${checked ? 'is-selected' : ''}`}>
+                      <input type="checkbox" checked={checked} onChange={() => toggleQuestionId(q.questionId)} />
+                      <div>
+                        <strong>{q.questionText}</strong>
+                        <small>{q.olympiad || 'General'} · {q.chapter || 'No chapter'} · {q.difficulty} · +{q.marks} marks</small>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="modal-actions">
+            <button type="button" className="secondary" onClick={() => setPreviewTest({ ...form, totalMarks: computedTotalMarks, questionCount: form.questionIds.length })}>
+              👁 Preview Test
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => saveTest('draft')}>
+              Save as Draft
+            </button>
+            <button type="button" className="primary" disabled={busy} onClick={() => saveTest('published')}>
+              {editingTestId ? 'Save & Publish Test' : 'Publish Mock Test'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="empty is-loading"><span className="loading-spinner sm" aria-hidden="true" /><span>Loading Mock Tests…</span></div>
+      ) : (
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Mock Test</th>
+                <th>Class / Olympiad / Subject</th>
+                <th>Exam Pattern</th>
+                <th>Access</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tests.map(test => (
+                <tr key={test.testId}>
+                  <td>
+                    <strong>{test.testName}</strong>
+                    <div className="muted small mono">{test.testId} · Mode: {test.creationMode}</div>
+                  </td>
+                  <td>Class {test.classNumber} · {test.olympiad || 'General'} · <strong>{test.subject}</strong></td>
+                  <td className="small">
+                    <div>{test.questionCount} Q · {test.totalMarks} M · {test.durationMinutes}m</div>
+                    <div className="muted">
+                      Neg: {test.negativeMarks || 0} · {test.randomizeQuestions ? 'Rand Q' : 'Fixed Q'} · {test.randomizeOptions ? 'Rand Opt' : 'Fixed Opt'}
+                    </div>
+                  </td>
+                  <td><span className={`access-badge ${test.accessType}`}>{test.accessType}</span></td>
+                  <td><span className={`status-pill ${test.publishedStatus ? 'status-captured' : 'status-pending'}`}>{test.publishedStatus ? 'published' : 'draft'}</span></td>
+                  <td className="admin-cell-actions">
+                    {canWrite && (
+                      <>
+                        <button type="button" className="secondary" onClick={() => startEditTest(test)}>Edit</button>
+                        <button type="button" className="secondary" disabled={busy} onClick={() => togglePublish(test)}>
+                          {test.publishedStatus ? 'Unpublish' : 'Publish'}
+                        </button>
+                        <button type="button" className="secondary" disabled={busy} onClick={() => handleDeleteTest(test)}>Delete</button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {previewTest && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPreviewTest(null)}>
+          <div className="modal-card modal-wide" onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="eyebrow">TEST PREVIEW</div>
+                <h2>{previewTest.testName || 'Untitled Mock Test'}</h2>
+              </div>
+              <button type="button" className="icon-close-btn" onClick={() => setPreviewTest(null)}>×</button>
+            </div>
+            <div className="membership-metrics">
+              <div className="membership-metric"><span>Class</span><strong>Class {previewTest.classNumber}</strong></div>
+              <div className="membership-metric"><span>Olympiad</span><strong>{previewTest.olympiad || 'General'}</strong></div>
+              <div className="membership-metric"><span>Questions</span><strong>{previewTest.questionCount}</strong></div>
+              <div className="membership-metric"><span>Duration</span><strong>{previewTest.durationMinutes} mins</strong></div>
+              <div className="membership-metric"><span>Total Marks</span><strong>{previewTest.totalMarks}</strong></div>
+              <div className="membership-metric"><span>Negative</span><strong>-{previewTest.negativeMarks}</strong></div>
+            </div>
+            <div className="note">{previewTest.instructions}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
+  const [results, setResults] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [tests, setTests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selectedProfile, setSelectedProfile] = useState(null);
+
+  const [filters, setFilters] = useState({
+    q: '',
+    classNumber: '',
+    olympiad: '',
+    subject: '',
+    testId: '',
+    date: '',
+    subscriptionStatus: 'all'
+  });
+
+  async function loadData() {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams();
+      if (filters.q.trim()) params.set('q', filters.q.trim());
+      if (filters.classNumber) params.set('class', filters.classNumber);
+      if (filters.olympiad) params.set('olympiad', filters.olympiad);
+      if (filters.subject) params.set('subject', filters.subject);
+      if (filters.testId) params.set('testId', filters.testId);
+      if (filters.date) params.set('date', filters.date);
+      if (filters.subscriptionStatus) params.set('subscriptionStatus', filters.subscriptionStatus);
+
+      const [resData, usersData, testsData] = await Promise.all([
+        request(`/admin/results?${params.toString()}`, { headers: adminHeaders }),
+        request(`/admin/users?q=${encodeURIComponent(filters.q.trim())}`, { headers: adminHeaders }),
+        request('/admin/mock-tests', { headers: adminHeaders })
+      ]);
+      setResults(resData.results || []);
+      setUsers(usersData.users || []);
+      setTests(testsData.tests || []);
+    } catch (err) {
+      setError(err.message || 'Could not load students & results.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadData();
+  }, [filters.classNumber, filters.olympiad, filters.subject, filters.testId, filters.date, filters.subscriptionStatus]);
+
+  async function openStudentProfile(userId) {
+    if (!userId) return;
+    setError('');
+    try {
+      const data = await request(`/admin/students/${encodeURIComponent(userId)}`, { headers: adminHeaders });
+      setSelectedProfile(data);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function exportResults(format) {
+    setError('');
+    try {
+      const params = new URLSearchParams({ format });
+      if (filters.q.trim()) params.set('q', filters.q.trim());
+      if (filters.classNumber) params.set('class', filters.classNumber);
+      if (filters.olympiad) params.set('olympiad', filters.olympiad);
+      if (filters.subject) params.set('subject', filters.subject);
+      if (filters.testId) params.set('testId', filters.testId);
+      if (filters.date) params.set('date', filters.date);
+      if (filters.subscriptionStatus) params.set('subscriptionStatus', filters.subscriptionStatus);
+      await downloadWithAdminAuth(
+        `${apiBase}/admin/results/export?${params.toString()}`,
+        adminHeaders,
+        `olympiq-results.${format}`
+      );
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <div className="admin-pane-stack">
+      <div className="admin-section-toolbar">
+        <div>
+          <h2>Students &amp; Exam Results</h2>
+          <p className="muted small">Inspect student profiles, subscription status, payments, exam attempts, and export filtered reports.</p>
+        </div>
+        <div className="admin-toolbar-actions">
+          <button type="button" className="secondary" onClick={() => exportResults('xlsx')}>⤓ Export Results Excel</button>
+          <button type="button" className="secondary" onClick={() => exportResults('csv')}>⤓ Export Results CSV</button>
+        </div>
+      </div>
+
+      <div className="admin-filters-bar">
+        <input
+          value={filters.q}
+          onChange={e => setFilters(f => ({ ...f, q: e.target.value }))}
+          onKeyDown={e => { if (e.key === 'Enter') loadData(); }}
+          placeholder="Search student name, email, or ID…"
+        />
+        <select value={filters.classNumber} onChange={e => setFilters(f => ({ ...f, classNumber: e.target.value }))}>
+          <option value="">All Classes</option>
+          {Array.from({ length: 12 }, (_, i) => i + 1).map(c => <option key={c} value={c}>Class {c}</option>)}
+        </select>
+        <select value={filters.olympiad} onChange={e => setFilters(f => ({ ...f, olympiad: e.target.value }))}>
+          <option value="">All Olympiads</option>
+          {(catalog?.olympiads || []).map(o => <option key={o.code} value={o.code}>{o.code}</option>)}
+        </select>
+        <select value={filters.subject} onChange={e => setFilters(f => ({ ...f, subject: e.target.value }))}>
+          <option value="">All Subjects</option>
+          {(catalog?.subjects || []).map(s => <option key={s.subjectId} value={s.name}>{s.name}</option>)}
+        </select>
+        <select value={filters.testId} onChange={e => setFilters(f => ({ ...f, testId: e.target.value }))}>
+          <option value="">All Tests</option>
+          {tests.map(t => <option key={t.testId} value={t.testId}>{t.testName}</option>)}
+        </select>
+        <input type="date" value={filters.date} onChange={e => setFilters(f => ({ ...f, date: e.target.value }))} />
+        <select value={filters.subscriptionStatus} onChange={e => setFilters(f => ({ ...f, subscriptionStatus: e.target.value }))}>
+          <option value="all">All Subscriptions</option>
+          <option value="premium">Premium Active</option>
+          <option value="free">Free</option>
+          <option value="expired">Expired</option>
+          <option value="guest">Guest</option>
+        </select>
+        <button type="button" className="secondary" onClick={loadData}>Apply</button>
+      </div>
+
+      {error && <div className="error">{error}</div>}
+
+      <div className="admin-pane-grid">
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Exam &amp; Class</th>
+                <th>Score</th>
+                <th>Subscription</th>
+                <th>Submitted</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={5} className="muted">Loading results…</td></tr>
+              ) : results.length === 0 ? (
+                <tr><td colSpan={5} className="muted">No matching exam results.</td></tr>
+              ) : results.map(r => (
+                <tr key={r.attemptId}>
+                  <td>
+                    {r.userId ? (
+                      <button type="button" className="footer-admin-link" onClick={() => openStudentProfile(r.userId)}>
+                        <strong>{r.studentName}</strong>
+                      </button>
+                    ) : (
+                      <strong>{r.studentName} (Guest)</strong>
+                    )}
+                    <div className="muted small">{r.studentEmail || 'Guest attempt'}</div>
+                  </td>
+                  <td>
+                    <strong>{r.examName}</strong>
+                    <div className="muted small">Class {r.classNumber} · {r.olympiad || 'General'} · {r.subject}</div>
+                  </td>
+                  <td>
+                    <strong>{r.marksObtained}/{r.totalMarks} ({r.percentage}%)</strong>
+                    <div className="muted small">C:{r.correct} W:{r.wrong} U:{r.unattempted}</div>
+                  </td>
+                  <td><span className={`status-pill ${r.subscriptionStatus === 'premium' ? 'status-captured' : 'status-created'}`}>{r.subscriptionStatus}</span></td>
+                  <td className="small">{formatDateTime(r.submittedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="admin-side-form">
+          <h3>Registered Students ({users.length})</h3>
+          <div className="admin-students-mini">
+            {users.slice(0, 25).map(u => (
+              <button key={u.userId} type="button" className="admin-student-row-btn" onClick={() => openStudentProfile(u.userId)}>
+                <div>
+                  <strong>{u.name}</strong>
+                  <small>{u.email}</small>
+                </div>
+                <span className={`status-pill ${u.subscription?.isPremium ? 'status-captured' : 'status-created'}`}>
+                  {u.subscription?.isPremium ? 'Premium' : u.subscription?.status || 'free'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {selectedProfile && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedProfile(null)}>
+          <div className="modal-card modal-wide" onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="eyebrow">STUDENT PROFILE</div>
+                <h2>{selectedProfile.student.name}</h2>
+              </div>
+              <button type="button" className="icon-close-btn" onClick={() => setSelectedProfile(null)}>×</button>
+            </div>
+            <div className="membership-metrics">
+              <div className="membership-metric"><span>Email</span><strong>{selectedProfile.student.email}</strong></div>
+              <div className="membership-metric"><span>Mobile</span><strong>{selectedProfile.student.mobile || '—'}</strong></div>
+              <div className="membership-metric"><span>Plan</span><strong>{selectedProfile.subscription.planName}</strong></div>
+              <div className="membership-metric"><span>Status</span><strong>{selectedProfile.subscription.isPremium ? 'Premium Active' : selectedProfile.subscription.status}</strong></div>
+              <div className="membership-metric"><span>Expiry</span><strong>{selectedProfile.subscription.expiryDate ? formatShortDate(selectedProfile.subscription.expiryDate) : '—'}</strong></div>
+              <div className="membership-metric"><span>Attempts</span><strong>{selectedProfile.results.length}</strong></div>
+            </div>
+            <h3>Exam Attempts</h3>
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead><tr><th>Exam</th><th>Score</th><th>Status</th><th>Date</th></tr></thead>
+                <tbody>
+                  {selectedProfile.results.length === 0 ? (
+                    <tr><td colSpan={4} className="muted">No exam attempts recorded yet.</td></tr>
+                  ) : selectedProfile.results.map(item => (
+                    <tr key={item.attemptId}>
+                      <td>{item.examName} (Class {item.classNumber})</td>
+                      <td>{item.marksObtained}/{item.totalMarks} ({item.percentage}%)</td>
+                      <td>{item.performanceLabel}</td>
+                      <td>{formatDateTime(item.submittedAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h3>Payment History</h3>
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead><tr><th>Order</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
+                <tbody>
+                  {selectedProfile.payments.length === 0 ? (
+                    <tr><td colSpan={4} className="muted">No payment records.</td></tr>
+                  ) : selectedProfile.payments.map(p => (
+                    <tr key={p.paymentId}>
+                      <td className="mono small">{p.providerOrderId}</td>
+                      <td>₹{p.amountInr}</td>
+                      <td><span className={`status-pill status-${p.paymentStatus}`}>{p.paymentStatus}</span></td>
+                      <td>{formatDateTime(p.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, initialTab = 'dashboard', onCatalogUpdated }) {
+  const [adminToken, setAdminToken] = useState(() => sessionStorage.getItem('examly_admin_token') || '');
+  const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem('examly_admin_key') || '');
+  const [adminPrincipal, setAdminPrincipal] = useState(null);
+  const [loginMode, setLoginMode] = useState('key'); // key | account
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [checking, setChecking] = useState(Boolean(adminToken || adminKey));
+
+  const [tab, setTab] = useState(initialTab);
+  const [dashboard, setDashboard] = useState(null);
+  const [catalog, setCatalog] = useState(null);
+  const [rolesData, setRolesData] = useState({ roles: [], accounts: [] });
+  const [accountForm, setAccountForm] = useState({ name: '', email: '', password: '', roleId: 'role-content-manager' });
+  const [roleNotice, setRoleNotice] = useState('');
+  const [roleError, setRoleError] = useState('');
+
+  const adminHeaders = {
+    ...(adminToken ? { 'x-admin-token': adminToken } : {}),
+    ...(adminKey ? { 'x-admin-key': adminKey } : {})
+  };
+
+  function hasPerm(perm) {
+    if (!adminPrincipal) return false;
+    return adminPrincipal.permissions.includes('*') || adminPrincipal.permissions.includes(perm);
+  }
+
+  async function verifySession(headersOverride = adminHeaders) {
+    setChecking(true);
+    setLoginError('');
+    try {
+      const authData = await request('/admin/auth/me', { headers: headersOverride });
+      setAdminPrincipal(authData.admin);
+      const [dash, cat] = await Promise.all([
+        request('/admin/dashboard', { headers: headersOverride }).catch(() => null),
+        request('/admin/catalog', { headers: headersOverride }).catch(() => null)
+      ]);
+      setDashboard(dash);
+      setCatalog(cat);
+      if (authData.admin.permissions.includes('*')) {
+        const roles = await request('/admin/roles', { headers: headersOverride }).catch(() => ({ roles: [], accounts: [] }));
+        setRolesData(roles);
+      }
+    } catch (err) {
+      setAdminPrincipal(null);
+      if (headersOverride['x-admin-token'] || headersOverride['x-admin-key']) {
+        setLoginError(err.message || 'Invalid administrator session.');
+      }
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (adminToken || adminKey) {
+      verifySession();
+    } else {
+      setChecking(false);
+    }
+  }, []);
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setChecking(true);
+    setLoginError('');
+    try {
+      const payload = loginMode === 'key'
+        ? { adminKey }
+        : { email: loginEmail, password: loginPassword };
+      const data = await request('/admin/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      setAdminToken(data.token);
+      sessionStorage.setItem('examly_admin_token', data.token);
+      if (loginMode === 'key') sessionStorage.setItem('examly_admin_key', adminKey);
+      else {
+        setAdminKey('');
+        sessionStorage.removeItem('examly_admin_key');
+      }
+      await verifySession({ 'x-admin-token': data.token, ...(loginMode === 'key' ? { 'x-admin-key': adminKey } : {}) });
+    } catch (err) {
+      setLoginError(err.message || 'Administrator sign in failed.');
+      setChecking(false);
+    }
+  }
+
+  async function adminLogout() {
+    if (adminToken) {
+      request('/admin/auth/logout', { method: 'POST', headers: adminHeaders }).catch(() => {});
+    }
+    sessionStorage.removeItem('examly_admin_token');
+    sessionStorage.removeItem('examly_admin_key');
+    setAdminToken('');
+    setAdminKey('');
+    setAdminPrincipal(null);
+  }
+
+  async function refreshAll() {
+    await verifySession();
+    onCatalogUpdated?.();
+  }
+
+  async function createRoleAccount(e) {
+    e.preventDefault();
+    setRoleError(''); setRoleNotice('');
+    try {
+      const res = await request('/admin/accounts', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify(accountForm)
+      });
+      setRolesData(prev => ({ ...prev, accounts: res.accounts || [] }));
+      setAccountForm({ name: '', email: '', password: '', roleId: 'role-content-manager' });
+      setRoleNotice('Administrator role account created and audit-logged.');
+    } catch (err) {
+      setRoleError(err.message);
+    }
+  }
+
+  const tabs = [
+    ['dashboard', 'Overview Dashboard', 'dashboard:read'],
+    ['questions', 'Question Bank', 'questions:read'],
+    ['catalog', 'Classes & Olympiads', 'catalog:read'],
+    ['tests', 'Mock Test Builder', 'tests:read'],
+    ['students', 'Students & Results', 'results:read'],
+    ['roles', 'Roles & Audit', '*']
+  ].filter(([, , perm]) => hasPerm(perm));
+
+  return (
+    <main className="app-shell admin-portal-shell">
+      <header className="topbar">
+        <div className="admin-portal-brand">
+          <button type="button" className="secondary" onClick={onBack}>← Exit Admin</button>
+          <div>
+            <strong>OlympIQ Admin</strong>
+            {adminPrincipal && <span className="status-pill status-captured">{adminPrincipal.roleName}</span>}
+          </div>
+        </div>
+        <div className="user-area">
+          <button type="button" className="theme-toggle" onClick={onToggleTheme}>
+            {theme === 'dark' ? '☀ Light' : '☾ Dark'}
+          </button>
+          {adminPrincipal && (
+            <button type="button" className="logout" onClick={adminLogout}>Admin Sign Out</button>
+          )}
+        </div>
+      </header>
+
+      {!adminPrincipal ? (
+        <section className="content admin-login-card">
+          <div className="eyebrow">SERVER-VERIFIED ADMIN AUTHENTICATION</div>
+          <h1>OlympIQ Admin Console</h1>
+          <p className="muted">Sign in with the server `ADMIN_KEY` or an administrator role account (`super_admin`, `content_manager`, `test_coordinator`).</p>
+
+          <div className="admin-tabs">
+            <button type="button" className={`admin-tab ${loginMode === 'key' ? 'active' : ''}`} onClick={() => setLoginMode('key')}>Root Admin Key</button>
+            <button type="button" className={`admin-tab ${loginMode === 'account' ? 'active' : ''}`} onClick={() => setLoginMode('account')}>Role Account Login</button>
+          </div>
+
+          <form className="admin-key-form" onSubmit={handleLogin}>
+            {loginMode === 'key' ? (
+              <label>
+                Administrator Passcode (`ADMIN_KEY`)
+                <input type="password" value={adminKey} onChange={e => setAdminKey(e.target.value)} placeholder="Enter server ADMIN_KEY" required />
+              </label>
+            ) : (
+              <>
+                <label>Admin Email<input type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} required /></label>
+                <label>Password<input type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} required /></label>
+              </>
+            )}
+            {loginError && <div className="error">{loginError}</div>}
+            <div className="modal-actions">
+              <button type="button" className="secondary" onClick={onBack}>Cancel</button>
+              <button type="submit" className="primary" disabled={checking}>{checking ? 'Verifying…' : 'Sign In to Admin'}</button>
+            </div>
+          </form>
+        </section>
+      ) : (
+        <section className="content admin-portal-content">
+          <nav className="admin-tabs" aria-label="Admin sections">
+            {tabs.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`admin-tab ${tab === id ? 'active' : ''}`}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {tab === 'dashboard' && !dashboard && (
+            <div className="empty is-loading"><span className="loading-spinner sm" aria-hidden="true" /><span>Loading Admin Dashboard overview…</span></div>
+          )}
+
+          {tab === 'dashboard' && dashboard && (
+            <div className="admin-pane-stack">
+              <div className="admin-dashboard-kpis">
+                <div className="admin-dash-kpi"><span>Registered Students</span><strong>{dashboard.kpis.totalRegisteredStudents}</strong></div>
+                <div className="admin-dash-kpi accent"><span>Active Subscribers</span><strong>{dashboard.kpis.totalActiveSubscribers}</strong></div>
+                <div className="admin-dash-kpi"><span>Free Users</span><strong>{dashboard.kpis.totalFreeUsers}</strong></div>
+                <div className="admin-dash-kpi"><span>Total Mock Tests</span><strong>{dashboard.kpis.totalMockTests}</strong><small>{dashboard.kpis.publishedMockTests} published</small></div>
+                <div className="admin-dash-kpi"><span>Total Questions</span><strong>{dashboard.kpis.totalQuestions}</strong></div>
+                <div className="admin-dash-kpi"><span>Total Attempts</span><strong>{dashboard.kpis.totalExamAttempts}</strong></div>
+                <div className="admin-dash-kpi"><span>Today&apos;s Attempts</span><strong>{dashboard.kpis.todaysExamAttempts}</strong></div>
+                <div className="admin-dash-kpi accent"><span>Verified Payments</span><strong>{dashboard.kpis.totalVerifiedPayments}</strong></div>
+                <div className="admin-dash-kpi accent"><span>Monthly Revenue</span><strong>{formatInr(dashboard.kpis.monthlyRevenue)}</strong><small>Total: {formatInr(dashboard.kpis.totalRevenue)}</small></div>
+              </div>
+
+              <div className="admin-two-col-forms">
+                <div className="admin-chart-card">
+                  <h3>Questions by Subject</h3>
+                  {dashboard.charts.questionsBySubject.length === 0 ? (
+                    <p className="muted small">No questions added yet.</p>
+                  ) : dashboard.charts.questionsBySubject.map(item => {
+                    const max = Math.max(1, dashboard.charts.questionsBySubject[0]?.count || 1);
+                    return (
+                      <div key={item.subject} className="admin-bar-row">
+                        <span>{item.subject}</span>
+                        <div className="admin-bar-track"><span style={{ width: `${Math.round(item.count / max * 100)}%` }} /></div>
+                        <strong>{item.count}</strong>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="admin-chart-card">
+                  <h3>Attempts &amp; Average Score by Class</h3>
+                  {dashboard.charts.attemptsByClass.length === 0 ? (
+                    <p className="muted small">No submissions recorded yet.</p>
+                  ) : dashboard.charts.attemptsByClass.map(item => (
+                    <div key={item.classNumber} className="admin-bar-row">
+                      <span>Class {item.classNumber}</span>
+                      <div className="admin-bar-track"><span style={{ width: `${Math.min(100, Math.round(item.avgPercentage || 0))}%` }} /></div>
+                      <strong>{item.attempts} ({item.avgPercentage || 0}%)</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="admin-two-col-forms">
+                <div className="admin-table-wrap">
+                  <div className="admin-table-head-bar"><h3>Recent Student Registrations</h3></div>
+                  <table className="admin-table">
+                    <thead><tr><th>Student</th><th>Tier</th><th>Registered</th></tr></thead>
+                    <tbody>
+                      {dashboard.recentRegistrations.length === 0 ? (
+                        <tr><td colSpan={3} className="muted">No registrations yet.</td></tr>
+                      ) : dashboard.recentRegistrations.map(u => (
+                        <tr key={u.userId}>
+                          <td><strong>{u.name}</strong><div className="muted small">{u.email}</div></td>
+                          <td><span className={`status-pill ${u.isPremium ? 'status-captured' : 'status-created'}`}>{u.isPremium ? 'Premium' : 'Free'}</span></td>
+                          <td className="small">{formatDateTime(u.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="admin-table-wrap">
+                  <div className="admin-table-head-bar"><h3>Recent Exam Submissions</h3></div>
+                  <table className="admin-table">
+                    <thead><tr><th>Student</th><th>Exam</th><th>Score</th><th>Date</th></tr></thead>
+                    <tbody>
+                      {dashboard.recentSubmissions.length === 0 ? (
+                        <tr><td colSpan={4} className="muted">No submissions yet.</td></tr>
+                      ) : dashboard.recentSubmissions.map(s => (
+                        <tr key={s.attemptId}>
+                          <td><strong>{s.studentName}</strong>{s.isGuest ? ' (Guest)' : ''}</td>
+                          <td>{s.examName} (C{s.classNumber})</td>
+                          <td><strong>{s.marksObtained}/{s.totalMarks}</strong> ({s.percentage}%)</td>
+                          <td className="small">{formatDateTime(s.submittedAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'questions' && (
+            <AdminQuestionBankTab
+              apiBase={apiBase}
+              request={request}
+              adminHeaders={adminHeaders}
+              catalog={catalog}
+              canWrite={hasPerm('questions:write')}
+              onChanged={refreshAll}
+            />
+          )}
+
+          {tab === 'catalog' && (
+            <AdminCatalogTab
+              request={request}
+              adminHeaders={adminHeaders}
+              catalog={catalog}
+              canWrite={hasPerm('catalog:write')}
+              onRefresh={refreshAll}
+            />
+          )}
+
+          {tab === 'tests' && (
+            <MockTestBuilderTab
+              request={request}
+              adminHeaders={adminHeaders}
+              catalog={catalog}
+              canWrite={hasPerm('tests:write')}
+              onChanged={refreshAll}
+            />
+          )}
+
+          {tab === 'students' && (
+            <StudentsResultsTab
+              apiBase={apiBase}
+              request={request}
+              adminHeaders={adminHeaders}
+              catalog={catalog}
+            />
+          )}
+
+          {tab === 'roles' && hasPerm('*') && (
+            <div className="admin-pane-stack">
+              <div className="admin-two-col-forms">
+                <form className="admin-side-form" onSubmit={createRoleAccount}>
+                  <h3>Create Admin Role Account</h3>
+                  <label>Full Name<input value={accountForm.name} onChange={e => setAccountForm(a => ({ ...a, name: e.target.value }))} required /></label>
+                  <label>Email<input type="email" value={accountForm.email} onChange={e => setAccountForm(a => ({ ...a, email: e.target.value }))} required /></label>
+                  <label>Password (min 8 chars)<input type="password" minLength={8} value={accountForm.password} onChange={e => setAccountForm(a => ({ ...a, password: e.target.value }))} required /></label>
+                  <label>Role
+                    <select value={accountForm.roleId} onChange={e => setAccountForm(a => ({ ...a, roleId: e.target.value }))}>
+                      {(rolesData.roles || []).map(r => <option key={r.roleId} value={r.roleId}>{r.roleName} — {r.description}</option>)}
+                    </select>
+                  </label>
+                  {roleNotice && <div className="notice-banner">{roleNotice}</div>}
+                  {roleError && <div className="error">{roleError}</div>}
+                  <button type="submit" className="primary">Create Admin Account</button>
+                </form>
+
+                <div className="admin-table-wrap">
+                  <div className="admin-table-head-bar"><h3>Admin Accounts ({rolesData.accounts?.length || 0})</h3></div>
+                  <table className="admin-table">
+                    <thead><tr><th>Admin</th><th>Role</th><th>Status</th><th>Last Login</th></tr></thead>
+                    <tbody>
+                      {(rolesData.accounts || []).length === 0 ? (
+                        <tr><td colSpan={4} className="muted">Only root ADMIN_KEY configured so far. Create role-scoped Admin accounts on the left.</td></tr>
+                      ) : rolesData.accounts.map(acc => (
+                        <tr key={acc.adminId}>
+                          <td><strong>{acc.name}</strong><div className="muted small">{acc.email}</div></td>
+                          <td><span className="status-pill status-created">{acc.roleName}</span></td>
+                          <td>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={async () => {
+                                await request(`/admin/accounts/${encodeURIComponent(acc.adminId)}`, {
+                                  method: 'PATCH',
+                                  headers: adminHeaders,
+                                  body: JSON.stringify({ activeStatus: !acc.activeStatus })
+                                });
+                                refreshAll();
+                              }}
+                            >
+                              {acc.activeStatus ? 'Active (Disable)' : 'Disabled (Enable)'}
+                            </button>
+                          </td>
+                          <td className="small">{acc.lastLoginAt ? formatDateTime(acc.lastLoginAt) : 'Never'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
