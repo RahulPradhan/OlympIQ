@@ -239,6 +239,41 @@ function ActionLoaderOverlay({ open, title = 'Loading…', subtitle = 'Please wa
   </div>;
 }
 
+function ExamQuestionPalette({ total, currentIndex, answers, onSelect }) {
+  const isAnswered = idx => Boolean(String(answers?.[idx] ?? '').trim());
+  const answeredCount = Array.from({ length: total }, (_, idx) => idx).filter(isAnswered).length;
+  return <aside className="exam-palette-card" aria-label="Question navigator">
+    <div className="exam-palette-head">
+      <div>
+        <div className="eyebrow">NAVIGATOR</div>
+        <strong>Question Palette</strong>
+      </div>
+      <span className="exam-palette-count">{answeredCount}/{total}</span>
+    </div>
+    <div className="exam-palette-legend">
+      <span><i className="dot done" />Answered ({answeredCount})</span>
+      <span><i className="dot pending" />Unattempted ({Math.max(0, total - answeredCount)})</span>
+    </div>
+    <div className="question-dots exam-palette-grid">
+      {Array.from({ length: total }, (_, idx) => {
+        const done = isAnswered(idx);
+        return (
+          <button
+            type="button"
+            key={idx}
+            className={`${currentIndex === idx ? 'active' : ''} ${done ? 'done' : 'unattempted'}`}
+            onClick={() => onSelect(idx)}
+            aria-label={`Question ${idx + 1}, ${done ? 'answered' : 'unattempted'}`}
+            aria-current={currentIndex === idx ? 'step' : undefined}
+          >
+            {idx + 1}
+          </button>
+        );
+      })}
+    </div>
+  </aside>;
+}
+
 function ResultSummaryCard({ result, fallback = {}, performanceConfig = DEFAULT_PERFORMANCE_CONFIG }) {
   const percentage = Number(result?.percentage ?? 0);
   const resolved = resolvePerformance(percentage, performanceConfig);
@@ -1932,7 +1967,7 @@ function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, 
       <button type="button" className="guest-back guest-brand" onClick={() => (view === 'selection' ? onBack() : goGuestDashboard())} title={view === 'selection' ? 'Back to portal' : 'Back to Guest Dashboard'}><span className="guest-brand-arrow">←</span><img src={olympIqLogo} alt="OlympIQ" /><span>OlympIQ</span></button>
       <div className="landing-header-actions"><ThemeToggle theme={theme} onToggle={onToggleTheme} /></div>
     </header>
-    <section className="guest-content">
+    <section className={`guest-content${view === 'exam' ? ' guest-exam-wide' : ''}`}>
       {view === 'selection' && <>
         <div className="eyebrow">NO LOGIN REQUIRED</div>
         <h1>Start a guest exam</h1>
@@ -1996,35 +2031,50 @@ function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, 
       />}
 
       {view === 'exam' && exam[index] && <>
+        <button
+          type="button"
+          className="back exam-back-link"
+          onClick={() => {
+            if (Object.keys(answers).length === 0 || confirm('Leave this test and return to Dashboard? Your current answers will not be submitted.')) {
+              goGuestDashboard();
+            }
+          }}
+        >
+          ← Back to Dashboard
+        </button>
         <div className="exam-header">
           <div><div className="eyebrow">{selectedSubject.toUpperCase()} · CLASS {selectedClass}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
           <div className={`timer ${remaining <= 60 ? 'urgent' : ''}`}>◷ {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</div>
         </div>
         <div className="progress"><span style={{ width: `${((index + 1) / exam.length) * 100}%` }} /></div>
-        <div className="question-card">
-          <div className="question-meta">
-            <span>QUESTION {index + 1}{exam[index].questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
-            <span>{exam[index].marks || 1} mark(s){Number(exam[index].negativeMarks) > 0 ? ` · -${exam[index].negativeMarks} neg` : ''}</span>
+        <div className="exam-workspace">
+          <div className="exam-main-col">
+            <div className="question-card">
+              <div className="question-meta">
+                <span>QUESTION {index + 1}{exam[index].questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
+                <span>{exam[index].marks || 1} mark(s){Number(exam[index].negativeMarks) > 0 ? ` · -${exam[index].negativeMarks} neg` : ''}</span>
+              </div>
+              <h2>{exam[index].question}</h2>
+              {exam[index].imageUrl && <div className="exam-question-media"><img src={exam[index].imageUrl} alt="Question visual" /></div>}
+              {exam[index].diagramUrl && <div className="exam-question-media"><img src={exam[index].diagramUrl} alt="Question diagram" /></div>}
+              <div className="options">{LETTERS.map(letter => {
+                const selectedHere = isLetterSelected(answers[index], letter);
+                return <button type="button" key={letter} className={`option ${selectedHere ? 'selected' : ''}`} onClick={() => setAnswers(previous => ({ ...previous, [index]: nextOptionAnswerValue(previous[index], letter, exam[index].questionType) }))}>
+                  <span className="letter">{letter}</span><span>{exam[index].options[letter]}</span>{selectedHere && <b>✓</b>}
+                </button>;
+              })}</div>
+            </div>
+            {error && <div className="error">{error}</div>}
+            <div className="exam-controls">
+              <button className="secondary" disabled={index === 0} onClick={() => setIndex(value => value - 1)}>← Previous</button>
+              <span>{Object.keys(answers).length} of {exam.length} answered</span>
+              {index < exam.length - 1
+                ? <button className="primary" onClick={() => setIndex(value => value + 1)}>Next →</button>
+                : <button className="primary" disabled={loading} onClick={submitExam}>{loading ? 'Checking…' : 'Submit & see result'}</button>}
+            </div>
           </div>
-          <h2>{exam[index].question}</h2>
-          {exam[index].imageUrl && <div className="exam-question-media"><img src={exam[index].imageUrl} alt="Question visual" /></div>}
-          {exam[index].diagramUrl && <div className="exam-question-media"><img src={exam[index].diagramUrl} alt="Question diagram" /></div>}
-          <div className="options">{LETTERS.map(letter => {
-            const selectedHere = isLetterSelected(answers[index], letter);
-            return <button type="button" key={letter} className={`option ${selectedHere ? 'selected' : ''}`} onClick={() => setAnswers(previous => ({ ...previous, [index]: nextOptionAnswerValue(previous[index], letter, exam[index].questionType) }))}>
-              <span className="letter">{letter}</span><span>{exam[index].options[letter]}</span>{selectedHere && <b>✓</b>}
-            </button>;
-          })}</div>
+          <ExamQuestionPalette total={exam.length} currentIndex={index} answers={answers} onSelect={setIndex} />
         </div>
-        {error && <div className="error">{error}</div>}
-        <div className="exam-controls">
-          <button className="secondary" disabled={index === 0} onClick={() => setIndex(value => value - 1)}>← Previous</button>
-          <span>{Object.keys(answers).length} of {exam.length} answered</span>
-          {index < exam.length - 1
-            ? <button className="primary" onClick={() => setIndex(value => value + 1)}>Next →</button>
-            : <button className="primary" disabled={loading} onClick={submitExam}>{loading ? 'Checking…' : 'Submit & see result'}</button>}
-        </div>
-        <div className="question-dots">{exam.map((_, dotIndex) => <button type="button" key={dotIndex} className={`${index === dotIndex ? 'active' : ''} ${answers[dotIndex] ? 'done' : ''}`} onClick={() => setIndex(dotIndex)}>{dotIndex + 1}</button>)}</div>
       </>}
 
       {view === 'practice' && <PracticeSessionView
@@ -3003,7 +3053,7 @@ function App() {
     />}
 
     {view === 'instructions' && <section className="content narrow">
-      <button className="back" onClick={() => setView('subjects')}>← All subjects</button>
+      <button type="button" className="back" onClick={goBackToDashboard}>← Back to Dashboard</button>
       <div className="eyebrow">EXAM INSTRUCTIONS</div><h1>{examName || subject}</h1>
       <div className="instruction-card">
         <div className="instruction-line"><span>Questions</span><strong>{exam.length} MCQs</strong></div>
@@ -3015,26 +3065,41 @@ function App() {
       <button className="primary full" onClick={() => { examStartedAt.current = Date.now(); setView('exam'); }}>Start Exam →</button>
     </section>}
 
-    {view === 'exam' && current && <section className="content narrow exam-content">
+    {view === 'exam' && current && <section className="content exam-content">
+      <button
+        type="button"
+        className="back exam-back-link"
+        onClick={() => {
+          if (answered === 0 || confirm('Leave this test and return to Dashboard? Your current answers will not be submitted.')) {
+            goBackToDashboard();
+          }
+        }}
+      >
+        ← Back to Dashboard
+      </button>
       <div className="exam-header"><div><div className="eyebrow">{(examName || subject).toUpperCase()}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
         <div className={`timer ${remaining <= 60 ? 'urgent' : ''}`}>◷ {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</div>
       </div>
       <div className="progress"><span style={{ width: `${((index + 1) / exam.length) * 100}%` }} /></div>
-      <div className="question-card">
-        <div className="question-meta">
-          <span>QUESTION {index + 1}{current.questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
-          <span>{current.marks} mark(s){Number(current.negativeMarks) > 0 ? ` · -${current.negativeMarks} neg` : ''}</span>
+      <div className="exam-workspace">
+        <div className="exam-main-col">
+          <div className="question-card">
+            <div className="question-meta">
+              <span>QUESTION {index + 1}{current.questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
+              <span>{current.marks} mark(s){Number(current.negativeMarks) > 0 ? ` · -${current.negativeMarks} neg` : ''}</span>
+            </div>
+            <h2>{current.question}</h2>
+            {current.imageUrl && <div className="exam-question-media"><img src={current.imageUrl} alt="Question visual" /></div>}
+            {current.diagramUrl && <div className="exam-question-media"><img src={current.diagramUrl} alt="Question diagram" /></div>}
+            <div className="options">{LETTERS.map(letter => {
+              const selectedHere = isLetterSelected(answers[index], letter);
+              return <button key={letter} className={`option ${selectedHere ? 'selected' : ''}`} onClick={() => setAnswers(prev => ({ ...prev, [index]: nextOptionAnswerValue(prev[index], letter, current.questionType) }))}><span className="letter">{letter}</span><span>{current.options[letter]}</span>{selectedHere && <b>✓</b>}</button>;
+            })}</div>
+          </div>
+          <div className="exam-controls"><button className="secondary" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>← Previous</button><span>{answered} of {exam.length} answered</span>{index < exam.length - 1 ? <button className="primary" onClick={() => setIndex(i => i + 1)}>Next →</button> : <button className="primary" disabled={submitting} onClick={() => { if (confirm('Submit your exam?')) submitExam() }}>Submit exam</button>}</div>
         </div>
-        <h2>{current.question}</h2>
-        {current.imageUrl && <div className="exam-question-media"><img src={current.imageUrl} alt="Question visual" /></div>}
-        {current.diagramUrl && <div className="exam-question-media"><img src={current.diagramUrl} alt="Question diagram" /></div>}
-        <div className="options">{LETTERS.map(letter => {
-          const selectedHere = isLetterSelected(answers[index], letter);
-          return <button key={letter} className={`option ${selectedHere ? 'selected' : ''}`} onClick={() => setAnswers(prev => ({ ...prev, [index]: nextOptionAnswerValue(prev[index], letter, current.questionType) }))}><span className="letter">{letter}</span><span>{current.options[letter]}</span>{selectedHere && <b>✓</b>}</button>;
-        })}</div>
+        <ExamQuestionPalette total={exam.length} currentIndex={index} answers={answers} onSelect={setIndex} />
       </div>
-      <div className="exam-controls"><button className="secondary" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>← Previous</button><span>{answered} of {exam.length} answered</span>{index < exam.length - 1 ? <button className="primary" onClick={() => setIndex(i => i + 1)}>Next →</button> : <button className="primary" disabled={submitting} onClick={() => { if (confirm('Submit your exam?')) submitExam() }}>Submit exam</button>}</div>
-      <div className="question-dots">{exam.map((_, i) => <button key={i} className={`${index === i ? 'active' : ''} ${answers[i] ? 'done' : ''}`} onClick={() => setIndex(i)}>{i + 1}</button>)}</div>
     </section>}
 
     {view === 'practice' && <PracticeSessionView

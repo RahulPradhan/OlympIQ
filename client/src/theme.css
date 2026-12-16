@@ -2304,6 +2304,77 @@ html[data-theme="dark"] .action-loader-box {
   box-shadow: 0 24px 52px rgba(0, 0, 0, .65);
 }
 
+html[data-theme="dark"] .back.exam-back-link {
+  border-color: rgba(116, 217, 232, .28);
+  background: rgba(16, 38, 51, .72);
+  color: #7ee8db;
+}
+
+html[data-theme="dark"] .back.exam-back-link:hover {
+  border-color: #2dd4bf;
+  background: rgba(20, 56, 68, .88);
+}
+
+html[data-theme="dark"] .exam-palette-card {
+  border-color: rgba(118, 213, 229, .26);
+  background: linear-gradient(155deg, rgba(22, 49, 63, .88), rgba(14, 31, 42, .86));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 14px 30px rgba(2, 10, 16, .48);
+}
+
+html[data-theme="dark"] .exam-palette-head strong {
+  color: #edf7fb;
+}
+
+html[data-theme="dark"] .exam-palette-count {
+  background: rgba(45, 212, 191, .16);
+  border-color: rgba(94, 234, 212, .32);
+  color: #7ee8db;
+}
+
+html[data-theme="dark"] .exam-palette-legend {
+  color: #9cb9c8;
+  border-bottom-color: rgba(118, 213, 229, .2);
+}
+
+html[data-theme="dark"] .exam-palette-legend .dot.pending {
+  background: rgba(249, 115, 22, .16);
+  border: 1.5px solid rgba(251, 146, 60, .85);
+}
+
+html[data-theme="dark"] .question-dots button {
+  background: rgba(12, 30, 41, .84);
+  border-color: rgba(118, 213, 229, .26);
+  color: #cbe2ec;
+}
+
+html[data-theme="dark"] .question-dots button.unattempted {
+  background: rgba(249, 115, 22, .1);
+  border: 1.5px solid rgba(251, 146, 60, .78);
+  color: #fdba74;
+}
+
+html[data-theme="dark"] .question-dots button.unattempted:hover {
+  border-color: #fb923c;
+  background: rgba(249, 115, 22, .2);
+}
+
+html[data-theme="dark"] .question-dots button:hover {
+  border-color: #2dd4bf;
+  background: rgba(20, 54, 68, .92);
+}
+
+html[data-theme="dark"] .question-dots button.done {
+  background: rgba(20, 184, 166, .24);
+  border: 1.5px solid rgba(45, 212, 191, .65);
+  color: #7ef4df;
+}
+
+html[data-theme="dark"] .question-dots button.active {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 1px;
+  color: #ffffff;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is(
     .subject-card,

@@ -783,6 +783,36 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .action-loader-box{min-width:min(360px,100%);max-width:420px;padding:24px 26px;border-radius:20px;border:1px solid rgba(20,184,166,.35);background:linear-gradient(155deg,#ffffff,#eefafe);box-shadow:0 24px 48px rgba(8,40,58,.24);display:flex;align-items:center;gap:16px;text-align:left}
 .action-loader-box strong{display:block;font:800 16px/1.3 Manrope,sans-serif;color:#0f2b3c}
 .action-loader-box span{display:block;margin-top:4px;font-size:12.5px;line-height:1.45;color:#4f6e7e}
+.back.exam-back-link{display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;padding:6px 12px;border-radius:999px;border:1px solid rgba(20,184,166,.26);background:rgba(255,255,255,.72);font:700 12px/1.2 Manrope,sans-serif;transition:transform .15s ease,border-color .15s ease,background .15s ease}
+.back.exam-back-link:hover{transform:translateX(-2px);border-color:#14b8a6;background:#eefafe}
+
+/* Side-by-Side Exam Workspace (Question Left + Question Palette Right) */
+.guest-content.guest-exam-wide,.exam-content{max-width:1050px}
+.exam-workspace{display:grid;grid-template-columns:minmax(0,1fr) 276px;gap:22px;align-items:start;margin-top:8px}
+.exam-main-col{display:grid;gap:16px;min-width:0}
+.exam-workspace .question-card{margin:0}
+.exam-palette-card{position:sticky;top:92px;padding:18px;border-radius:18px;border:1px solid rgba(18,110,136,.22);background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(235,250,253,.88));box-shadow:0 12px 28px rgba(14,72,94,.08);display:grid;gap:12px}
+.exam-palette-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.exam-palette-head strong{display:block;font:800 15px/1.2 Manrope,sans-serif;color:#122e3f;margin-top:2px}
+.exam-palette-count{padding:4px 10px;border-radius:999px;background:rgba(20,184,166,.14);border:1px solid rgba(20,184,166,.28);color:#0f5f72;font:800 11px/1.2 Manrope,sans-serif}
+.exam-palette-legend{display:flex;flex-wrap:wrap;gap:12px;font:600 11px/1.2 Manrope,sans-serif;color:#4f6d7d;padding-bottom:10px;border-bottom:1px dashed rgba(24,112,138,.2)}
+.exam-palette-legend span{display:inline-flex;align-items:center;gap:6px}
+.exam-palette-legend .dot{width:9px;height:9px;border-radius:3px;display:inline-block}
+.exam-palette-legend .dot.done{background:#14b8a6;border:1.5px solid #0d9488}
+.exam-palette-legend .dot.pending{background:#fff7ed;border:1.5px solid #f97316}
+.question-dots.exam-palette-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:0}
+.question-dots.exam-palette-grid button{width:100%;height:36px;border-radius:10px;font:700 12px/1 Manrope,sans-serif;transition:transform .12s ease,border-color .15s ease,background .15s ease}
+.question-dots.exam-palette-grid button.unattempted{background:#fffaf4;border:1.5px solid #f97316;color:#c2410c}
+.question-dots.exam-palette-grid button.unattempted:hover{border-color:#ea580c;background:#ffedd5}
+.question-dots.exam-palette-grid button:hover{transform:translateY(-1px);border-color:#14b8a6}
+.question-dots.exam-palette-grid button.done{background:#dff6ee;border:1.5px solid #14b8a6;color:#0f5f4c}
+.question-dots.exam-palette-grid button.active{outline:2px solid #0f766e;outline-offset:1px;font-weight:800}
+
+@media(max-width:860px){
+  .exam-workspace{grid-template-columns:1fr}
+  .exam-palette-card{position:static}
+  .question-dots.exam-palette-grid{grid-template-columns:repeat(auto-fill,minmax(38px,1fr))}
+}
 
 @keyframes loader-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 @media(max-width:900px){.loader-skeleton-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
