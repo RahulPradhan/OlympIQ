@@ -1510,6 +1510,15 @@ html[data-theme="dark"] .analytics-ring-value {
   stroke: #5cd3e6;
 }
 
+.analytics-ring-value {
+  transition: stroke-dashoffset 1.05s cubic-bezier(.22, 1, .36, 1);
+}
+
+.analytics-fill,
+.stacked-seg {
+  transition: width .95s cubic-bezier(.22, 1, .36, 1);
+}
+
 html[data-theme="dark"] .analytics-time-dot {
   background: #194553;
   color: #74d9e8;
@@ -6098,7 +6107,10 @@ html[data-theme="dark"] .bee-follower {
   .about-pillar-card,
   .about-mascot-svg,
   .home-step-card,
-  .home-step-funny-svg {
+  .home-step-funny-svg,
+  .analytics-ring-value,
+  .analytics-fill,
+  .stacked-seg {
     transition: none;
   }
   .lesson-stage-body,

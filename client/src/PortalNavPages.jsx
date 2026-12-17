@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import olympIqLogo from './assets/logo.png';
 import homeBannerBg from './assets/bg_home.png';
 import { InteractiveLessonPlayer } from './InteractiveLessonPlayer.jsx';
@@ -1047,7 +1047,18 @@ export function SofGuidePage({
   onOpenPracticeOlympiad,
   footerNode = null
 }) {
-  const [activeCode, setActiveCode] = useState(SOF_OLYMPIAD_GUIDE[0].code);
+  const [activeCode, setActiveCode] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('examly_sof_code');
+      return SOF_OLYMPIAD_GUIDE.some(item => item.code === saved) ? saved : SOF_OLYMPIAD_GUIDE[0].code;
+    } catch {
+      return SOF_OLYMPIAD_GUIDE[0].code;
+    }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem('examly_sof_code', activeCode); }
+    catch {}
+  }, [activeCode]);
   const selectedGuide = SOF_OLYMPIAD_GUIDE.find(item => item.code === activeCode) || SOF_OLYMPIAD_GUIDE[0];
   const liveCount = subjects.filter(s => String(s.olympiad || '').toUpperCase() === selectedGuide.code).length;
   const isAvailableForClass = applicableOlympiads.some(o => o.code === selectedGuide.code);
@@ -1287,12 +1298,28 @@ export function PrepGuidePage({
   footerNode = null
 }) {
   const availableClassNumbers = classes.length ? classes : [1, 2, 3, 4, 5];
-  const [prepClass, setPrepClass] = useState(String(selectedClass || availableClassNumbers[0] || '5'));
-  const [prepSubject, setPrepSubject] = useState('maths');
-  const [stage, setStage] = useState('select');
-  const [activeChapterIdx, setActiveChapterIdx] = useState(0);
+  const savedPrep = (() => {
+    try { return JSON.parse(sessionStorage.getItem('examly_prep_guide_state') || 'null'); }
+    catch { return null; }
+  })();
+  const [prepClass, setPrepClass] = useState(() => String(savedPrep?.prepClass || selectedClass || availableClassNumbers[0] || '5'));
+  const [prepSubject, setPrepSubject] = useState(() => (PREP_LESSON_SUBJECTS.some(s => s.id === savedPrep?.prepSubject) ? savedPrep.prepSubject : 'maths'));
+  const [stage, setStage] = useState(() => (savedPrep?.stage === 'player' ? 'player' : 'select'));
+  const [activeChapterIdx, setActiveChapterIdx] = useState(() => (Number.isInteger(savedPrep?.activeChapterIdx) ? Math.max(0, savedPrep.activeChapterIdx) : 0));
   const [completedChapters, setCompletedChapters] = useState([]);
-  const [bandKey, setBandKey] = useState('middle');
+  const [bandKey, setBandKey] = useState(() => (PREP_ROADMAP_BANDS[savedPrep?.bandKey] ? savedPrep.bandKey : 'middle'));
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('examly_prep_guide_state', JSON.stringify({
+        prepClass,
+        prepSubject,
+        stage,
+        activeChapterIdx,
+        bandKey
+      }));
+    } catch {}
+  }, [prepClass, prepSubject, stage, activeChapterIdx, bandKey]);
 
   const activeBand = PREP_ROADMAP_BANDS[bandKey];
   const subjectMeta = PREP_LESSON_SUBJECTS.find(s => s.id === prepSubject) || PREP_LESSON_SUBJECTS[0];

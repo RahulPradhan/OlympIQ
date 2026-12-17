@@ -366,15 +366,55 @@ function ResultSummaryCard({ result, fallback = {}, performanceConfig = DEFAULT_
   </div>;
 }
 
-function BreakdownProgressList({ title, items }) {
+function useInViewProgress(resetKey) {
+  const ref = useRef(null);
+  const [visible, setVisible] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
+    return typeof IntersectionObserver === 'undefined';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    setVisible(false);
+    const node = ref.current;
+    if (!node) return;
+
+    let timerId = 0;
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          // Small delay so initial 0% width/offset paints before transitioning to target
+          timerId = window.setTimeout(() => setVisible(true), 60);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.14, rootMargin: '0px 0px -24px 0px' }
+    );
+    observer.observe(node);
+    return () => {
+      window.clearTimeout(timerId);
+      observer.disconnect();
+    };
+  }, [resetKey]);
+
+  return [ref, visible];
+}
+
+function BreakdownProgressList({ title, items, resetKey }) {
+  const [groupRef, isVisible] = useInViewProgress(resetKey);
   if (!Array.isArray(items) || !items.length) return null;
-  return <div className="analytics-group">
+  return <div className="analytics-group" ref={groupRef}>
     <div className="analytics-group-head">
       <h3>{title}</h3>
       <span>{items.length} {items.length === 1 ? 'area' : 'areas'}</span>
     </div>
     <div className="analytics-bars-list">
-      {items.map(item => {
+      {items.map((item, idx) => {
         const pct = Math.max(0, Math.min(100, Number(item.percentage ?? 0)));
         const barTone = pct >= 75 ? 'is-high' : pct >= 50 ? 'is-mid' : 'is-practice';
         return <div className="analytics-bar-row" key={item.name}>
@@ -389,7 +429,13 @@ function BreakdownProgressList({ title, items }) {
             </div>
           </div>
           <div className="analytics-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${item.name} score percentage`}>
-            <div className={`analytics-fill ${barTone}`} style={{ width: `${pct}%` }} />
+            <div
+              className={`analytics-fill ${barTone}`}
+              style={{
+                width: `${isVisible ? pct : 0}%`,
+                transitionDelay: `${Math.min(idx * 70, 350)}ms`
+              }}
+            />
           </div>
           <div className="analytics-bar-meta">
             <span>Accuracy: <strong>{item.accuracy}%</strong></span>
@@ -403,6 +449,12 @@ function BreakdownProgressList({ title, items }) {
 }
 
 function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance insights' }) {
+  const analyticsKey = analytics
+    ? `${analytics.overallPercentage ?? ''}-${analytics.totalQuestions ?? ''}-${analytics.marksObtained ?? ''}-${subtitle}`
+    : '';
+  const [kpiRef, kpiVisible] = useInViewProgress(analyticsKey);
+  const [distRef, distVisible] = useInViewProgress(analyticsKey);
+
   if (!analytics) return null;
 
   const overallPct = Math.max(0, Math.min(100, Number(analytics.overallPercentage ?? 0)));
@@ -417,7 +469,7 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
 
   const ringRadius = 38;
   const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference * (1 - overallPct / 100);
+  const ringOffset = kpiVisible ? ringCircumference * (1 - overallPct / 100) : ringCircumference;
 
   const correctShare = totalQ > 0 ? (correct / totalQ) * 100 : 0;
   const wrongShare = totalQ > 0 ? (wrong / totalQ) * 100 : 0;
@@ -439,7 +491,7 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
       <span className="analytics-subtitle">{subtitle}</span>
     </div>
 
-    <div className="analytics-kpi-grid">
+    <div className="analytics-kpi-grid" ref={kpiRef}>
       <div className="analytics-kpi-card analytics-ring-card">
         <div className="analytics-ring-wrap" role="img" aria-label={`Overall score ${overallPct} percent, ${analytics.marksObtained ?? 0} out of ${analytics.totalMarks ?? 0} marks`}>
           <svg className="analytics-ring" viewBox="0 0 96 96" aria-hidden="true">
@@ -467,7 +519,7 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
           <strong>{accuracy}%</strong>
         </div>
         <div className="analytics-track" role="progressbar" aria-valuenow={accuracy} aria-valuemin={0} aria-valuemax={100} aria-label="Accuracy percentage">
-          <div className={`analytics-fill is-high`} style={{ width: `${accuracy}%` }} />
+          <div className="analytics-fill is-high" style={{ width: `${kpiVisible ? accuracy : 0}%`, transitionDelay: '100ms' }} />
         </div>
         <small>{correct} of {attempted} attempted correct</small>
       </div>
@@ -478,7 +530,7 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
           <strong>{correctRate}%</strong>
         </div>
         <div className="analytics-track" role="progressbar" aria-valuenow={correctRate} aria-valuemin={0} aria-valuemax={100} aria-label="Correct answer rate percentage">
-          <div className="analytics-fill is-accent" style={{ width: `${correctRate}%` }} />
+          <div className="analytics-fill is-accent" style={{ width: `${kpiVisible ? correctRate : 0}%`, transitionDelay: '180ms' }} />
         </div>
         <small>{correct} of {totalQ} total questions</small>
       </div>
@@ -497,15 +549,15 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
       </div>
     </div>
 
-    {totalQ > 0 && <div className="analytics-distribution-card">
+    {totalQ > 0 && <div className="analytics-distribution-card" ref={distRef}>
       <div className="analytics-distribution-head">
         <h3>Question Outcome Breakdown</h3>
         <span>{totalQ} {totalQ === 1 ? 'question' : 'questions'}</span>
       </div>
       <div className="analytics-stacked-bar" role="img" aria-label={`${correct} correct, ${wrong} wrong, ${unattempted} unattempted out of ${totalQ} questions`}>
-        {correct > 0 && <div className="stacked-seg is-correct" style={{ width: `${correctShare}%` }} title={`Correct: ${correct}`} />}
-        {wrong > 0 && <div className="stacked-seg is-wrong" style={{ width: `${wrongShare}%` }} title={`Wrong: ${wrong}`} />}
-        {unattempted > 0 && <div className="stacked-seg is-unattempted" style={{ width: `${unattemptedShare}%` }} title={`Unattempted: ${unattempted}`} />}
+        {correct > 0 && <div className="stacked-seg is-correct" style={{ width: `${distVisible ? correctShare : 0}%` }} title={`Correct: ${correct}`} />}
+        {wrong > 0 && <div className="stacked-seg is-wrong" style={{ width: `${distVisible ? wrongShare : 0}%`, transitionDelay: '120ms' }} title={`Wrong: ${wrong}`} />}
+        {unattempted > 0 && <div className="stacked-seg is-unattempted" style={{ width: `${distVisible ? unattemptedShare : 0}%`, transitionDelay: '220ms' }} title={`Unattempted: ${unattempted}`} />}
       </div>
       <div className="analytics-legend">
         <span className="legend-item"><i className="dot is-correct" /> Correct: <strong>{correct}</strong> ({correctShare.toFixed(0)}%)</span>
@@ -515,8 +567,8 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
     </div>}
 
     {(subjectItems.length > 0 || chapterItems.length > 0) && <div className="analytics-groups">
-      <BreakdownProgressList title="Subject-wise Performance" items={subjectItems} />
-      {chapterItems.length > 0 && <BreakdownProgressList title="Chapter-wise Performance" items={chapterItems} />}
+      <BreakdownProgressList title="Subject-wise Performance" items={subjectItems} resetKey={analyticsKey} />
+      {chapterItems.length > 0 && <BreakdownProgressList title="Chapter-wise Performance" items={chapterItems} resetKey={analyticsKey} />}
     </div>}
   </section>;
 }
@@ -2411,19 +2463,50 @@ function Landing({
   </main>;
 }
 
+const VALID_PORTAL_PAGES = new Set([
+  'home', 'about', 'sof-guide', 'prep-guide', 'practice-hub',
+  'topic-practice', 'mock-test', 'previous-year', 'performance', 'parent'
+]);
+const ROUTE_STORAGE_KEY = 'examly_last_route';
+
+function readInitialRouteState(preferHashOnly = false) {
+  let raw = '';
+  try {
+    const hash = window.location.hash.replace(/^#\/?/, '').trim();
+    if (hash) {
+      raw = hash.split('?')[0];
+    } else if (!preferHashOnly) {
+      raw = sessionStorage.getItem(ROUTE_STORAGE_KEY) || localStorage.getItem(ROUTE_STORAGE_KEY) || '';
+    }
+  } catch {}
+  if (raw === 'plans' || raw === 'guest' || raw === 'login' || raw === 'admin') {
+    return { overlay: raw, navPage: 'home' };
+  }
+  if (VALID_PORTAL_PAGES.has(raw)) {
+    return { overlay: '', navPage: raw };
+  }
+  return { overlay: '', navPage: 'home' };
+}
+
 function App() {
+  const initialRoute = useRef(null);
+  if (!initialRoute.current) initialRoute.current = readInitialRouteState();
+  const lastSyncedHashRef = useRef('');
   const { headerScrolled, headerHidden } = useHeaderScrolled();
   const [theme, setTheme] = useState(() => localStorage.getItem('examly_theme') === 'dark' ? 'dark' : 'light');
   const [student, setStudent] = useState(null);
-  const [showAuth, setShowAuth] = useState(false);
-  const [showGuest, setShowGuest] = useState(false);
-  const [navPage, setNavPage] = useState('home');
+  const [showAuth, setShowAuth] = useState(() => initialRoute.current.overlay === 'login');
+  const [showGuest, setShowGuest] = useState(() => initialRoute.current.overlay === 'guest');
+  const [navPage, setNavPage] = useState(() => initialRoute.current.navPage);
   const [practiceHubInit, setPracticeHubInit] = useState({ mode: 'topic', olympiad: 'all', seq: 0 });
   const [guestLaunchMeta, setGuestLaunchMeta] = useState({ classNumber: '', subject: '' });
   const [classes, setClasses] = useState([]);
   const [catalogClasses, setCatalogClasses] = useState([]);
   const [classCounts, setClassCounts] = useState({});
-  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedClass, setSelectedClass] = useState(() => {
+    try { return localStorage.getItem('examly_selected_class') || ''; }
+    catch { return ''; }
+  });
   const [selectedLandingSubject, setSelectedLandingSubject] = useState('');
   const [subjects, setSubjects] = useState([]);
   const [subjectPoints, setSubjectPoints] = useState([]);
@@ -2439,7 +2522,10 @@ function App() {
   const [actionError, setActionError] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [practiceLoading, setPracticeLoading] = useState(false);
-  const [view, setView] = useState('subjects');
+  const [view, setView] = useState(() => {
+    const token = localStorage.getItem('examly_token');
+    return initialRoute.current.overlay === 'plans' && token ? 'plans' : 'subjects';
+  });
   const [attemptId, setAttemptId] = useState('');
   const [subject, setSubject] = useState('');
   const [examName, setExamName] = useState('');
@@ -2458,7 +2544,7 @@ function App() {
   const [performanceConfig, setPerformanceConfig] = useState(DEFAULT_PERFORMANCE_CONFIG);
   const [showAdminConfig, setShowAdminConfig] = useState(false);
   const [showAdminSubscriptions, setShowAdminSubscriptions] = useState(false);
-  const [showAdminPortal, setShowAdminPortal] = useState(false);
+  const [showAdminPortal, setShowAdminPortal] = useState(() => initialRoute.current.overlay === 'admin');
   const [applicableOlympiads, setApplicableOlympiads] = useState([]);
   const [selectedOlympiadFilter, setSelectedOlympiadFilter] = useState('all');
   const [activeTestId, setActiveTestId] = useState('');
@@ -2466,7 +2552,10 @@ function App() {
   const [examNegativeMarks, setExamNegativeMarks] = useState(0);
   const [examAutoSubmit, setExamAutoSubmit] = useState(true);
   const [showPaymentHistory, setShowPaymentHistory] = useState(false);
-  const [showPublicPlans, setShowPublicPlans] = useState(false);
+  const [showPublicPlans, setShowPublicPlans] = useState(() => {
+    const token = localStorage.getItem('examly_token');
+    return initialRoute.current.overlay === 'plans' && !token;
+  });
   const [postLoginView, setPostLoginView] = useState('');
   const [subscription, setSubscription] = useState(null);
 
@@ -2499,6 +2588,62 @@ function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('examly_theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!selectedClass) return;
+    try { localStorage.setItem('examly_selected_class', String(selectedClass)); }
+    catch {}
+  }, [selectedClass]);
+
+  const activeRouteSlug = showAdminPortal
+    ? 'admin'
+    : !student
+      ? (showPublicPlans ? 'plans' : showGuest ? 'guest' : showAuth ? 'login' : navPage)
+      : (view === 'plans' ? 'plans' : view === 'subjects' ? navPage : '');
+
+  useEffect(() => {
+    if (authChecking || !activeRouteSlug) return;
+    try {
+      sessionStorage.setItem(ROUTE_STORAGE_KEY, activeRouteSlug);
+      localStorage.setItem(ROUTE_STORAGE_KEY, activeRouteSlug);
+    } catch {}
+    const nextHash = `#${activeRouteSlug}`;
+    if (window.location.hash !== nextHash) {
+      lastSyncedHashRef.current = nextHash;
+      window.location.hash = nextHash;
+    }
+  }, [authChecking, activeRouteSlug]);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const currentHash = window.location.hash;
+      if (currentHash && currentHash === lastSyncedHashRef.current) {
+        lastSyncedHashRef.current = '';
+        return;
+      }
+      const next = readInitialRouteState(true);
+      setShowAdminPortal(next.overlay === 'admin');
+      if (!student) {
+        setShowPublicPlans(next.overlay === 'plans');
+        setShowGuest(next.overlay === 'guest');
+        setShowAuth(next.overlay === 'login');
+        if (!next.overlay) setNavPage(next.navPage);
+      } else {
+        setShowPublicPlans(false);
+        setShowGuest(false);
+        setShowAuth(false);
+        if (next.overlay === 'plans') {
+          setView('plans');
+        } else if (next.overlay !== 'admin') {
+          setView('subjects');
+          setNavPage(next.navPage);
+        }
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [student]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2604,6 +2749,9 @@ function App() {
     request('/me').then(data => {
       setStudent(data.student);
       setSubscription(data.subscription || null);
+      setShowAuth(false);
+      setShowGuest(false);
+      setShowPublicPlans(false);
     }).catch(() => localStorage.removeItem('examly_token')).finally(() => setAuthChecking(false));
   }, []);
 
