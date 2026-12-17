@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AdminQuestionBankTab, AdminCatalogTab, downloadWithAdminAuth } from './AdminCatalogImport.jsx';
 import { formatDateTime, formatShortDate } from './SubscriptionViews.jsx';
+import { PortalFooter } from './PortalNavPages.jsx';
 
 function formatInr(amount) {
   const num = Number(amount || 0);
@@ -979,6 +980,7 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
               <button type="submit" className="primary" disabled={checking}>{checking ? 'Verifying…' : 'Sign In to Admin'}</button>
             </div>
           </form>
+          <PortalFooter embedded onNavigate={() => onBack?.()} />
         </section>
       ) : (
         <section className="content admin-portal-content">
@@ -1179,6 +1181,7 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
               </div>
             </div>
           )}
+          <PortalFooter embedded onNavigate={() => onBack?.()} />
         </section>
       )}
     </main>

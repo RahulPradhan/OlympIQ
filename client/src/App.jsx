@@ -12,6 +12,23 @@ import {
   AdminSubscriptionModal
 } from './SubscriptionViews.jsx';
 import { AdminPortal } from './AdminPortal.jsx';
+import {
+  PortalTopNav,
+  ScrollTopFab,
+  HomeHeroBanner,
+  PortalHomeHero,
+  AboutPage,
+  SofGuidePage,
+  PrepGuidePage,
+  TopicPracticePage,
+  MockTestPage,
+  PreviousYearPage,
+  PracticeHubPage,
+  PerformancePage,
+  ParentPage,
+  PortalFooter,
+  NavIcon
+} from './PortalNavPages.jsx';
 
 function nextOptionAnswerValue(currentValue, letter, questionType) {
   if (questionType === 'multi_mcq') {
@@ -189,13 +206,14 @@ function useExamCountdown({ active, remainingSeconds, deadlineRef, onExpire }) {
   }, [active]);
 }
 
-function AppFooter({ onOpenAdmin, onOpenAdminSubscriptions, onOpenAdminPortal }) {
-  return <footer>
-    <span style={{ fontWeight: 'bold' }}>OlympIQ</span> · STUDENT EXAMINATION PORTAL
-    {onOpenAdminPortal && <> · <button type="button" className="footer-admin-link" onClick={onOpenAdminPortal}>Admin Console</button></>}
-    {onOpenAdmin && <> · <button type="button" className="footer-admin-link" onClick={onOpenAdmin}>Admin Settings</button></>}
-    {onOpenAdminSubscriptions && <> · <button type="button" className="footer-admin-link" onClick={onOpenAdminSubscriptions}>Admin Subscriptions</button></>}
-  </footer>;
+function AppFooter({ embedded = true, onNavigate, onOpenAdmin, onOpenAdminSubscriptions, onOpenAdminPortal }) {
+  return <PortalFooter
+    embedded={embedded}
+    onNavigate={onNavigate}
+    onOpenAdmin={onOpenAdmin}
+    onOpenAdminSubscriptions={onOpenAdminSubscriptions}
+    onOpenAdminPortal={onOpenAdminPortal}
+  />;
 }
 
 function InlineLoader({ text = 'Loading…' }) {
@@ -802,7 +820,8 @@ function PracticeSessionView({
   bookmarkedIds,
   onToggleBookmark,
   onBackToResult,
-  onBackToDashboard
+  onBackToDashboard,
+  footerNode = null
 }) {
   const [index, setIndex] = useState(0);
   const [selectedMap, setSelectedMap] = useState({});
@@ -825,6 +844,7 @@ function PracticeSessionView({
         {onBackToResult && <button type="button" className="secondary" onClick={onBackToResult}>Back to Result</button>}
         <button type="button" className="primary" onClick={onBackToDashboard}>Back to Dashboard</button>
       </div>
+      {footerNode}
     </section>;
   }
 
@@ -866,6 +886,7 @@ function PracticeSessionView({
         {onBackToResult && <button type="button" className="secondary" onClick={onBackToResult}>Review All Answers</button>}
         <button type="button" className="secondary" onClick={onBackToDashboard}>Back to Dashboard</button>
       </div>
+      {footerNode}
     </section>;
   }
 
@@ -971,6 +992,7 @@ function PracticeSessionView({
         </button>;
       })}
     </div>
+    {footerNode}
   </section>;
 }
 
@@ -1549,7 +1571,7 @@ function useHeaderScrolled() {
   return { headerScrolled, headerHidden };
 }
 
-function Auth({ onLogin, onBack, theme, onToggleTheme, onOpenAdmin }) {
+function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }) {
   const [mode, setMode] = useState('register');
   const [loginMethod, setLoginMethod] = useState('password');
   const [name, setName] = useState('');
@@ -1631,8 +1653,8 @@ function Auth({ onLogin, onBack, theme, onToggleTheme, onOpenAdmin }) {
           <img src={theme === 'light' ? pencilFlightLight : pencilFlight} alt="A boy and a girl flying together on a pencil" />
         </div>
       </div>
+      <AppFooter onNavigate={onNavigate || (() => onBack?.())} onOpenAdmin={onOpenAdmin} />
     </div>
-    <AppFooter onOpenAdmin={onOpenAdmin} />
   </div>;
 }
 
@@ -1662,10 +1684,10 @@ function ClassPillsBar({ items = [], selectedClass, onSelect, classCounts = {}, 
   );
 }
 
-function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, onBack, onRequireAuth, performanceConfig, onOpenAdmin }) {
+function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubject = '', subjects, theme, onToggleTheme, onBack, onNavigate, onRequireAuth, performanceConfig, onOpenAdmin }) {
   const { headerScrolled, headerHidden } = useHeaderScrolled();
-  const [selectedClass, setSelectedClass] = useState(String(classes[0] || ''));
-  const [selectedSubject, setSelectedSubject] = useState('');
+  const [selectedClass, setSelectedClass] = useState(String(initialClass || classes[0] || ''));
+  const [selectedSubject, setSelectedSubject] = useState(String(initialSubject || ''));
   const [availableSubjects, setAvailableSubjects] = useState([]);
   const [attemptId, setAttemptId] = useState('');
   const [exam, setExam] = useState([]);
@@ -1710,6 +1732,12 @@ function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, 
     catch {}
   }, [guestBookmarks]);
 
+  useEffect(() => {
+    const active = view === 'exam' || view === 'practice';
+    document.documentElement.classList.toggle('exam-focus-active', active);
+    return () => document.documentElement.classList.remove('exam-focus-active');
+  }, [view]);
+
   function normalizePracticeQuestion(item, fallbackSubject = selectedSubject, fallbackClass = selectedClass) {
     return {
       questionId: String(item.questionId || item.id),
@@ -1745,6 +1773,10 @@ function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, 
       return [...additions, ...prev];
     });
   }
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [view]);
 
   useEffect(() => {
     if (!selectedClass && classes.length) setSelectedClass(String(classes[0]));
@@ -2147,6 +2179,7 @@ function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, 
           onRetakeAttempt={item => { setRetakeError(''); setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass }); }}
         />
       </div>}
+      <AppFooter onNavigate={onNavigate || (() => onBack?.())} onOpenAdmin={onOpenAdmin} />
     </section>
     <RetakeConfirmModal
       open={Boolean(retakeTarget)}
@@ -2172,7 +2205,6 @@ function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, 
       }}
       onClose={() => setShowBookmarks(false)}
     />
-    <AppFooter onOpenAdmin={onOpenAdmin} />
     <ActionLoaderOverlay
       open={Boolean(actionLoader) || retaking}
       title={actionLoader === 'submitting' ? 'Checking your guest exam…' : 'Loading mock test questions…'}
@@ -2181,78 +2213,201 @@ function GuestExam({ classes, classCounts = {}, subjects, theme, onToggleTheme, 
   </main>;
 }
 
-function Landing({ classes, classCounts = {}, selectedClass, onClassChange, subjects, selectedSubject, onSubjectChange, loading, error, classesError, onRetryClasses, onContinue, onGuest, onOpenPlans, theme, onToggleTheme, onOpenAdmin, onOpenAdminSubscriptions, onOpenAdminPortal }) {
-  const selectedSubjectInfo = subjects.find(item => (item.testId || item.subject) === selectedSubject || item.subject === selectedSubject);
+function Landing({
+  navPage = 'home',
+  onSelectPage,
+  practiceHubInit = { mode: 'topic', olympiad: 'all', seq: 0 },
+  onOpenMode,
+  onOpenSofOlympiad,
+  classes,
+  classCounts = {},
+  selectedClass,
+  onClassChange,
+  subjects,
+  applicableOlympiads = [],
+  selectedSubject,
+  onSubjectChange,
+  loading,
+  error,
+  classesError,
+  onRetryClasses,
+  onContinue,
+  onStartPractising,
+  onGuest,
+  onGuestWithTest,
+  onOpenPlans,
+  theme,
+  onToggleTheme,
+  onOpenAdmin,
+  onOpenAdminSubscriptions,
+  onOpenAdminPortal
+}) {
   const { headerScrolled, headerHidden } = useHeaderScrolled();
 
-  return <main className="landing-page">
-    <header className={`landing-header${headerScrolled ? ' landing-header-scrolled' : ''}${headerHidden ? ' header-hidden' : ''}`}>
-      <BrandLogo onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} label="OlympIQ Home" />
-      <div className="landing-header-actions">
-        <button type="button" className="guest-entry" onClick={onOpenPlans}>Pricing</button>
-        <button type="button" className="guest-entry" onClick={onGuest}>Guest exam</button>
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-      </div>
-    </header>
-    <section className="landing-content">
-      <div className="landing-copy">
-        <div className="eyebrow">LEARN · PRACTICE · EXCEL</div>
-        <h1>Your next achievement starts here.</h1>
-        <p className="muted">Choose your class and subject to get started with your examination.</p>
-        <div className="landing-image-float"><img src={theme === 'light' ? pencilFlightLight : pencilFlight} alt="Students flying together on a pencil" /></div>
-      </div>
-      <div className="landing-card">
-        <div className="eyebrow">START AN EXAM</div>
-        <h2>Select your exam</h2>
-        <p className="muted">Choose a class and subject. You’ll sign in before entering the exam.</p>
-        <label>Class
-          <span className="select-control">
-            <select value={selectedClass} onChange={e => onClassChange(e.target.value)} disabled={loading || classes.length === 0}>
-              <option value="">Select class</option>
-              {classes.map(classNumber => <option key={classNumber} value={classNumber}>Class {classNumber}{classCounts[classNumber] ? ` (${classCounts[classNumber]} tests)` : ''}</option>)}
-            </select>
-            <span className="select-control-arrow" aria-hidden="true" />
-          </span>
-        </label>
-        <ClassPillsBar
-          items={classes}
+  const classPillsNode = <ClassPillsBar
+    items={classes}
+    classCounts={classCounts}
+    selectedClass={selectedClass}
+    onSelect={onClassChange}
+  />;
+  const landingFooterNode = <AppFooter
+    onNavigate={onSelectPage}
+    onOpenAdmin={onOpenAdmin}
+    onOpenAdminSubscriptions={onOpenAdminSubscriptions}
+    onOpenAdminPortal={onOpenAdminPortal}
+  />;
+
+  return <main className="landing-page portal-shell">
+    <PortalTopNav
+      activePage={navPage}
+      onSelectPage={onSelectPage}
+      onLogin={onContinue}
+      onOpenPlans={onOpenPlans}
+      onOpenGuest={onGuest}
+      theme={theme}
+      onToggleTheme={onToggleTheme}
+      headerScrolled={headerScrolled}
+      headerHidden={headerHidden}
+    />
+    <div className="portal-main-container">
+      {navPage === 'home' && (
+        <PortalHomeHero
+          classes={classes}
           classCounts={classCounts}
           selectedClass={selectedClass}
-          onSelect={onClassChange}
+          onClassChange={onClassChange}
+          subjects={subjects}
+          selectedSubject={selectedSubject}
+          onSubjectChange={onSubjectChange}
+          loading={loading}
+          error={error}
+          classesError={classesError}
+          onRetryClasses={onRetryClasses}
+          onContinue={onContinue}
+          onStartPractising={onStartPractising}
+          onChooseMode={onOpenMode}
+          onGuest={onGuest}
+          onOpenSofGuide={() => onSelectPage('sof-guide')}
+          heroImageSrc={theme === 'light' ? pencilFlightLight : pencilFlight}
+          classPillsNode={classPillsNode}
+          loaderNode={loading && selectedClass ? <InlineLoader text={`Loading Class ${selectedClass} mock tests…`} /> : null}
+          footerNode={landingFooterNode}
         />
-        <label>Mock Test / Subject
-          <span className="select-control">
-            <select value={selectedSubject} onChange={e => onSubjectChange(e.target.value)} disabled={loading || !selectedClass || subjects.length === 0}>
-              <option value="">{loading ? 'Loading mock tests…' : 'Select mock test / subject'}</option>
-              {subjects.map(item => (
-                <option key={item.testId || item.subject} value={item.testId || item.subject}>
-                  {item.testName || item.subject} ({item.count} Qs){item.accessType === 'premium' ? ' (Premium)' : ' (Free)'}
-                </option>
-              ))}
-            </select>
-            <span className="select-control-arrow" aria-hidden="true" />
-          </span>
-        </label>
-        {loading && selectedClass && <InlineLoader text={`Loading Class ${selectedClass} mock tests…`} />}
-        {error && <div className="error">{error}</div>}
-        {classesError && <div className="error" role="alert">{classesError}<button className="secondary retry-button" type="button" onClick={onRetryClasses}>Retry</button></div>}
-        {!loading && !classesError && classes.length === 0 && <p className="landing-help">No active mock tests found yet. Add questions and publish mock tests in the Admin Console (Classes 1–12).</p>}
-        {selectedClass && subjects.length === 0 && !loading && !classesError && <p className="landing-help">No subjects are available for this class yet.</p>}
-        <button className="primary full" disabled={!selectedClass || !selectedSubject} onClick={onContinue}>Continue to login →</button>
-        <button type="button" className="guest-practice-link" onClick={onGuest}>Take a guest exam without login →</button>
-        <div className="landing-summary">
-          <div className="landing-summary-heading"><span>✓</span><div><strong>{selectedSubject ? 'Exam selected' : 'Exam overview'}</strong><small>Check your selection before continuing</small></div></div>
-          <div className="landing-summary-details">
-            <div><span>Class</span><strong>{selectedClass ? `Class ${selectedClass}` : 'Choose a class'}</strong></div>
-            <div><span>Subject</span><strong>{selectedSubjectInfo ? selectedSubjectInfo.subject : (selectedSubject || 'Choose a subject')}</strong></div>
-            <div><span>Questions</span><strong>{selectedSubjectInfo ? `${selectedSubjectInfo.count} MCQs` : 'Based on subject'}</strong></div>
-            <div><span>Access</span><strong>{selectedSubjectInfo ? (selectedSubjectInfo.accessType === 'premium' ? 'Premium Plan' : 'Free Access') : 'Free / Premium'}</strong></div>
-          </div>
-          <p>Your exam timer starts only after you sign in and press Start Exam.</p>
-        </div>
-      </div>
-    </section>
-    <AppFooter onOpenAdmin={onOpenAdmin} onOpenAdminSubscriptions={onOpenAdminSubscriptions} onOpenAdminPortal={onOpenAdminPortal} />
+      )}
+      {navPage === 'about' && (
+        <AboutPage
+          classes={classes}
+          onOpenPractice={() => onOpenMode('topic')}
+          onOpenPlans={onOpenPlans}
+          onOpenSof={() => onSelectPage('sof-guide')}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'sof-guide' && (
+        <SofGuidePage
+          applicableOlympiads={applicableOlympiads}
+          selectedClass={selectedClass}
+          subjects={subjects}
+          onOpenPracticeOlympiad={onOpenSofOlympiad}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'prep-guide' && (
+        <PrepGuidePage
+          classes={classes}
+          selectedClass={selectedClass}
+          onClassChange={onClassChange}
+          onOpenHome={() => onSelectPage('home')}
+          onOpenMode={(mode, cls) => {
+            if (cls) onClassChange?.(String(cls));
+            onOpenMode(mode);
+          }}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'practice-hub' && (
+        <PracticeHubPage
+          key={`pub-practice-${practiceHubInit.seq}`}
+          initialOlympiad={practiceHubInit.olympiad}
+          classes={classes}
+          classCounts={classCounts}
+          selectedClass={selectedClass}
+          onClassChange={onClassChange}
+          subjects={subjects}
+          applicableOlympiads={applicableOlympiads}
+          loading={loading}
+          onOpenMode={onOpenMode}
+          onStartGuest={item => onGuestWithTest?.(selectedClass, item?.testId || item?.subject || '')}
+          classPillsNode={classPillsNode}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'topic-practice' && (
+        <TopicPracticePage
+          classes={classes}
+          classCounts={classCounts}
+          selectedClass={selectedClass}
+          onClassChange={onClassChange}
+          subjects={subjects}
+          loading={loading}
+          onStartGuest={item => onGuestWithTest?.(selectedClass, item?.testId || item?.subject || '')}
+          onOpenHome={() => onSelectPage('home')}
+          onOpenPracticeHub={() => onSelectPage('practice-hub')}
+          onOpenPrepLesson={() => onSelectPage('prep-guide')}
+          classPillsNode={classPillsNode}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'mock-test' && (
+        <MockTestPage
+          classes={classes}
+          classCounts={classCounts}
+          selectedClass={selectedClass}
+          onClassChange={onClassChange}
+          subjects={subjects}
+          loading={loading}
+          onStartGuest={item => onGuestWithTest?.(selectedClass, item?.testId || item?.subject || '')}
+          onOpenHome={() => onSelectPage('home')}
+          onOpenPracticeHub={() => onSelectPage('practice-hub')}
+          classPillsNode={classPillsNode}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'previous-year' && (
+        <PreviousYearPage
+          classes={classes}
+          classCounts={classCounts}
+          selectedClass={selectedClass}
+          onClassChange={onClassChange}
+          subjects={subjects}
+          loading={loading}
+          onStartGuest={item => onGuestWithTest?.(selectedClass, item?.testId || item?.subject || '')}
+          onOpenHome={() => onSelectPage('home')}
+          onOpenPracticeHub={() => onSelectPage('practice-hub')}
+          classPillsNode={classPillsNode}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'performance' && (
+        <PerformancePage
+          selectedClass={selectedClass}
+          subjects={subjects}
+          onLogin={onContinue}
+          onOpenGuest={onGuest}
+          onOpenPractice={() => onOpenMode('mock')}
+          footerNode={landingFooterNode}
+        />
+      )}
+      {navPage === 'parent' && (
+        <ParentPage
+          onOpenPlans={onOpenPlans}
+          onOpenPerformance={() => onSelectPage('performance')}
+          onLogin={onContinue}
+          footerNode={landingFooterNode}
+        />
+      )}
+    </div>
+    <ScrollTopFab />
   </main>;
 }
 
@@ -2262,6 +2417,9 @@ function App() {
   const [student, setStudent] = useState(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showGuest, setShowGuest] = useState(false);
+  const [navPage, setNavPage] = useState('home');
+  const [practiceHubInit, setPracticeHubInit] = useState({ mode: 'topic', olympiad: 'all', seq: 0 });
+  const [guestLaunchMeta, setGuestLaunchMeta] = useState({ classNumber: '', subject: '' });
   const [classes, setClasses] = useState([]);
   const [catalogClasses, setCatalogClasses] = useState([]);
   const [classCounts, setClassCounts] = useState({});
@@ -2311,6 +2469,12 @@ function App() {
   const [showPublicPlans, setShowPublicPlans] = useState(false);
   const [postLoginView, setPostLoginView] = useState('');
   const [subscription, setSubscription] = useState(null);
+
+  useEffect(() => {
+    const active = Boolean(student) && (view === 'exam' || view === 'practice');
+    document.documentElement.classList.toggle('exam-focus-active', active);
+    return () => document.documentElement.classList.remove('exam-focus-active');
+  }, [student, view]);
   const [availablePremiumTests, setAvailablePremiumTests] = useState([]);
   const [lockedTest, setLockedTest] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -2334,6 +2498,10 @@ function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('examly_theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [view]);
 
   useEffect(() => {
     const updateRainbowBorder = event => {
@@ -2820,17 +2988,26 @@ function App() {
             subscription={null}
             onRequireAuth={() => { setShowPublicPlans(false); setPostLoginView('plans'); setShowAuth(true); }}
             onBack={() => setShowPublicPlans(false)}
+            footerNode={<AppFooter
+              onNavigate={page => { setShowPublicPlans(false); setNavPage(page); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onOpenAdmin={() => setShowAdminConfig(true)}
+              onOpenAdminSubscriptions={() => setShowAdminSubscriptions(true)}
+              onOpenAdminPortal={() => setShowAdminPortal(true)}
+            />}
           />
-          <AppFooter onOpenAdmin={() => setShowAdminConfig(true)} onOpenAdminSubscriptions={() => setShowAdminSubscriptions(true)} onOpenAdminPortal={() => setShowAdminPortal(true)} />
+          <ScrollTopFab />
         </main>
       : showGuest
       ? <GuestExam
           classes={classes}
           classCounts={classCounts}
+          initialClass={guestLaunchMeta.classNumber}
+          initialSubject={guestLaunchMeta.subject}
           subjects={subjects}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onBack={() => setShowGuest(false)}
+          onBack={() => { setShowGuest(false); setGuestLaunchMeta({ classNumber: '', subject: '' }); }}
+          onNavigate={page => { setShowGuest(false); setGuestLaunchMeta({ classNumber: '', subject: '' }); setNavPage(page); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
           onRequireAuth={(cls, subj) => {
             setShowGuest(false);
             if (cls) setSelectedClass(String(cls));
@@ -2847,6 +3024,7 @@ function App() {
               if (selectedClass) setLoading(true);
               setStudent(studentData);
               setShowAuth(false);
+              setNavPage('home');
               if (postLoginView === 'plans') {
                 setPostLoginView('');
                 setView('plans');
@@ -2856,16 +3034,31 @@ function App() {
               }
             }}
             onBack={() => { setShowAuth(false); setPostLoginView(''); }}
+            onNavigate={page => { setShowAuth(false); setPostLoginView(''); setNavPage(page); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
             theme={theme}
             onToggleTheme={toggleTheme}
             onOpenAdmin={() => setShowAdminConfig(true)}
           />
         : <Landing
+          navPage={navPage}
+          onSelectPage={page => { setNavPage(page); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+          practiceHubInit={practiceHubInit}
+          onOpenMode={mode => {
+            const pageMap = { topic: 'topic-practice', mock: 'mock-test', pyq: 'previous-year' };
+            setNavPage(pageMap[mode] || 'practice-hub');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenSofOlympiad={code => {
+            setPracticeHubInit(prev => ({ mode: 'mock', olympiad: code, seq: prev.seq + 1 }));
+            setNavPage('practice-hub');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
           classes={classes}
           classCounts={classCounts}
           selectedClass={selectedClass}
           onClassChange={value => { setSelectedClass(value); setSelectedLandingSubject(''); setSubjects([]); setLoading(Boolean(value)); }}
           subjects={subjects}
+          applicableOlympiads={applicableOlympiads}
           selectedSubject={selectedLandingSubject}
           onSubjectChange={setSelectedLandingSubject}
           loading={loading}
@@ -2873,7 +3066,18 @@ function App() {
           classesError={classesError}
           onRetryClasses={loadClasses}
           onContinue={() => setShowAuth(true)}
-          onGuest={() => setShowGuest(true)}
+          onStartPractising={() => {
+            if (selectedLandingSubject) {
+              setGuestLaunchMeta({ classNumber: selectedClass, subject: selectedLandingSubject });
+              setShowGuest(true);
+            } else {
+              setPracticeHubInit(prev => ({ mode: 'topic', olympiad: 'all', seq: prev.seq + 1 }));
+              setNavPage('practice-hub');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+          }}
+          onGuest={() => { setGuestLaunchMeta({ classNumber: selectedClass, subject: selectedLandingSubject }); setShowGuest(true); }}
+          onGuestWithTest={(cls, subj) => { setGuestLaunchMeta({ classNumber: String(cls || selectedClass), subject: subj || '' }); setShowGuest(true); }}
           onOpenPlans={() => setShowPublicPlans(true)}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -2889,151 +3093,262 @@ function App() {
     />
   </>;
 
-  return <main className="app-shell">
-    <header className={`topbar${headerScrolled ? ' topbar-scrolled' : ''}${headerHidden ? ' header-hidden' : ''}`}>
-      <BrandLogo onClick={goBackToDashboard} label="Go to Dashboard" />
-      <div className="user-area">
-        <button type="button" className={`nav-plan-btn ${subscription?.isPremium ? 'is-premium' : ''}`} onClick={() => setView('plans')}>
-          {subscription?.isPremium ? '✦ Premium' : '★ Plans'}
-        </button>
-        <span className="avatar">{student.name?.[0]?.toUpperCase()}</span>
-        <span className="student-name">{student.name}</span>
-        <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        <button className="logout" onClick={logout}>Logout ↗</button>
-      </div>
-    </header>
+  function selectAuthenticatedNav(nextPage) {
+    if (view === 'exam' && answered > 0 && !confirm('Leave this test and switch page? Your current answers will not be submitted.')) {
+      return;
+    }
+    if (view !== 'subjects') {
+      goBackToDashboard();
+    }
+    setNavPage(nextPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  const dashboardClassPills = <ClassPillsBar
+    items={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus) : classes}
+    classCounts={classCounts}
+    selectedClass={selectedClass}
+    showEmpty
+    onSelect={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+  />;
+  const appFooterNode = <AppFooter
+    onNavigate={selectAuthenticatedNav}
+    onOpenAdmin={() => setShowAdminConfig(true)}
+    onOpenAdminSubscriptions={() => setShowAdminSubscriptions(true)}
+    onOpenAdminPortal={() => setShowAdminPortal(true)}
+  />;
+
+  return <main className="app-shell portal-shell">
+    <PortalTopNav
+      activePage={view === 'subjects' ? navPage : ['instructions', 'exam', 'practice'].includes(view) ? 'practice-hub' : ''}
+      onSelectPage={selectAuthenticatedNav}
+      student={student}
+      subscription={subscription}
+      onLogout={logout}
+      onOpenPlans={() => setView('plans')}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      headerScrolled={headerScrolled}
+      headerHidden={headerHidden}
+    />
 
     {error && <div className="global-error">{error}<button onClick={() => setError('')}>×</button></div>}
     {classesError && <div className="global-error" role="alert">{classesError}<button type="button" onClick={loadClasses}>Retry</button></div>}
 
-    {view === 'subjects' && <section className="content">
-      <div className="eyebrow">YOUR DASHBOARD</div>
-      <h1>Hello, {student.name.split(' ')[0]}.</h1>
-      <p className="muted">Choose a class to see its available subjects.</p>
-      {classes.length > 0 && <div className="dashboard-class-bar">
-        <label className="class-picker">Class
-          <span className="select-control">
-            <select value={selectedClass} onChange={e => { const val = e.target.value; setSelectedClass(val); setLoading(Boolean(val)); }}>
-              {(catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes).map(classNumber => (
-                <option key={classNumber} value={classNumber}>
-                  Class {classNumber}{classCounts[classNumber] ? ` (${classCounts[classNumber]} tests)` : ' (0 tests)'}
-                </option>
-              ))}
-            </select>
-            <span className="select-control-arrow" aria-hidden="true" />
-          </span>
-        </label>
-        <ClassPillsBar
-          items={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus) : classes}
-          classCounts={classCounts}
-          selectedClass={selectedClass}
-          showEmpty
-          onSelect={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
-        />
-      </div>}
-      {loading && !classesError && (classes.length > 0 || classesLoading) ? (
-        <DataLoaderCard
-          title={selectedClass ? `Loading Class ${selectedClass} dashboard…` : 'Loading your dashboard…'}
-          subtitle="Fetching available mock tests, points, analytics, membership status, and exam history."
-        />
-      ) : (
-        <>
-          <MembershipSummaryCard
-            subscription={subscription}
-            availablePremiumTests={availablePremiumTests}
+    {view === 'subjects' && navPage !== 'home' && (
+      <div className="portal-main-container">
+        {navPage === 'about' && (
+          <AboutPage
+            classes={classes}
+            onOpenPractice={() => setNavPage('topic-practice')}
             onOpenPlans={() => setView('plans')}
-            onOpenHistory={() => setShowPaymentHistory(true)}
-            onStartPremiumTest={test => beginExam(test.subject, test.classNumber, test.testId)}
+            onOpenSof={() => setNavPage('sof-guide')}
+            footerNode={appFooterNode}
           />
-          <div className="section-head"><h2>Your points by subject</h2><span>Cumulative points</span></div>
-          {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map(subjectName => {
-            const score = subjectPoints.find(item => item.subject === subjectName);
-            return <div className="points-card" key={subjectName}>
-              <span className="points-subject">{subjectName}</span>
-              <strong>{score?.points ?? 0}<small> / {score?.totalPoints ?? 0} pts</small></strong>
-              <span className="points-attempts">{score?.exams ?? 0} submissions</span>
-            </div>;
-          })}</div>}
-          {dashboardAnalytics && <PerformanceAnalysisSection analytics={dashboardAnalytics} subtitle={`Class ${selectedClass} cumulative performance`} />}
-          {(previousIncorrectCount > 0 || bookmarks.length > 0) && <div className="dashboard-quick-practice">
-            {previousIncorrectCount > 0 && <button type="button" className="action-outline-accent practice-cta-btn" disabled={practiceLoading} onClick={() => handlePracticeIncorrect({ fromDashboard: true })}>
-              {practiceLoading ? 'Loading practice…' : `Practice Incorrect Questions (${previousIncorrectCount})`}
-            </button>}
-            <button type="button" className="secondary bookmark-cta-btn" onClick={() => setShowBookmarks(true)}>
-              ★ Bookmark Questions ({bookmarks.length})
-            </button>
-          </div>}
-          <ExamHistorySection
-            history={examHistory}
-            subtitle="All saved attempts"
-            onReviewAttempt={reviewAttempt}
-            onRetakeAttempt={item => { setRetakeError(''); setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass }); }}
-            reviewingAttemptId={reviewingAttemptId}
+        )}
+        {navPage === 'sof-guide' && (
+          <SofGuidePage
+            applicableOlympiads={applicableOlympiads}
+            selectedClass={selectedClass}
+            subjects={subjects}
+            onOpenPracticeOlympiad={code => { setPracticeHubInit(prev => ({ mode: 'mock', olympiad: code, seq: prev.seq + 1 })); setNavPage('practice-hub'); }}
+            footerNode={appFooterNode}
           />
-          <div className="section-head">
-            <h2>Available mock tests &amp; subjects</h2>
-            <div className="dashboard-olympiad-filters">
-              {applicableOlympiads.length > 0 && (
-                <select
-                  aria-label="Filter by Olympiad"
-                  value={selectedOlympiadFilter}
-                  onChange={e => setSelectedOlympiadFilter(e.target.value)}
-                >
-                  <option value="all">All Olympiads ({subjects.length})</option>
-                  {applicableOlympiads.map(o => <option key={o.code} value={o.code}>{o.code} — {o.name}</option>)}
-                </select>
-              )}
-              <span>{subjects.filter(s => selectedOlympiadFilter === 'all' || String(s.olympiad || '').toUpperCase() === selectedOlympiadFilter).length} tests</span>
-            </div>
-          </div>
-          {classesError ? <div className="empty">Could not load classes. Use Retry above.</div> : classes.length === 0 ? <div className="empty">No active classes with published tests found yet. Open Admin Console to create questions &amp; publish mock tests.</div> : subjects.length === 0 ? <div className="empty">No mock tests found for Class {selectedClass}.</div> :
-            <div className="subject-grid">{subjects
-          .filter(s => selectedOlympiadFilter === 'all' || String(s.olympiad || '').toUpperCase() === selectedOlympiadFilter)
-          .map((s, i) => {
-          const isPremiumTest = s.accessType === 'premium';
-          const isLocked = Boolean(s.locked);
-          const accentIdx = i % 4;
-          const cardTitle = s.testName || s.subject;
-          const marksCount = s.totalMarks || s.count;
-          const difficultyLabel = s.difficulty ? String(s.difficulty).charAt(0).toUpperCase() + String(s.difficulty).slice(1).toLowerCase() : '';
-          return <button
-            className={`subject-card accent-${accentIdx} ${isPremiumTest ? 'is-premium-test' : ''} ${isLocked ? 'is-locked' : ''}`}
-            key={s.testId || s.subject}
-            onClick={() => beginExam(s.subject, selectedClass, s.testId)}
-            title={cardTitle}
+        )}
+        {navPage === 'prep-guide' && (
+          <PrepGuidePage
+            classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
+            selectedClass={selectedClass}
+            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            onOpenHome={() => setNavPage('home')}
+            onOpenMode={(mode, cls) => {
+              if (cls) {
+                setSelectedClass(String(cls));
+                setLoading(true);
+              }
+              const pageMap = { topic: 'topic-practice', mock: 'mock-test', pyq: 'previous-year' };
+              setNavPage(pageMap[mode] || 'practice-hub');
+            }}
+            footerNode={appFooterNode}
+          />
+        )}
+        {navPage === 'practice-hub' && (
+          <PracticeHubPage
+            key={`auth-practice-${practiceHubInit.seq}`}
+            initialOlympiad={practiceHubInit.olympiad}
+            classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
+            classCounts={classCounts}
+            selectedClass={selectedClass}
+            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            subjects={subjects}
+            applicableOlympiads={applicableOlympiads}
+            loading={loading}
+            student={student}
+            previousIncorrectCount={previousIncorrectCount}
+            bookmarkCount={bookmarks.length}
+            practiceLoading={practiceLoading}
+            onOpenMode={mode => {
+              const pageMap = { topic: 'topic-practice', mock: 'mock-test', pyq: 'previous-year' };
+              setNavPage(pageMap[mode] || 'practice-hub');
+            }}
+            onStartTest={test => beginExam(test.subject, selectedClass, test.testId)}
+            onStartIncorrectPractice={() => handlePracticeIncorrect({ fromDashboard: true })}
+            onOpenBookmarks={() => setShowBookmarks(true)}
+            classPillsNode={dashboardClassPills}
+            footerNode={appFooterNode}
+          />
+        )}
+        {navPage === 'topic-practice' && (
+          <TopicPracticePage
+            classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
+            classCounts={classCounts}
+            selectedClass={selectedClass}
+            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            subjects={subjects}
+            loading={loading}
+            student={student}
+            examHistory={examHistory}
+            onStartTest={test => beginExam(test.subject, selectedClass, test.testId)}
+            onOpenHome={() => setNavPage('home')}
+            onOpenPracticeHub={() => setNavPage('practice-hub')}
+            onOpenPrepLesson={() => setNavPage('prep-guide')}
+            classPillsNode={dashboardClassPills}
+            footerNode={appFooterNode}
+          />
+        )}
+        {navPage === 'mock-test' && (
+          <MockTestPage
+            classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
+            classCounts={classCounts}
+            selectedClass={selectedClass}
+            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            subjects={subjects}
+            loading={loading}
+            student={student}
+            examHistory={examHistory}
+            onStartTest={test => beginExam(test.subject, selectedClass, test.testId)}
+            onOpenHome={() => setNavPage('home')}
+            onOpenPracticeHub={() => setNavPage('practice-hub')}
+            classPillsNode={dashboardClassPills}
+            footerNode={appFooterNode}
+          />
+        )}
+        {navPage === 'previous-year' && (
+          <PreviousYearPage
+            classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
+            classCounts={classCounts}
+            selectedClass={selectedClass}
+            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            subjects={subjects}
+            loading={loading}
+            student={student}
+            examHistory={examHistory}
+            onStartTest={test => beginExam(test.subject, selectedClass, test.testId)}
+            onOpenHome={() => setNavPage('home')}
+            onOpenPracticeHub={() => setNavPage('practice-hub')}
+            classPillsNode={dashboardClassPills}
+            footerNode={appFooterNode}
+          />
+        )}
+        {navPage === 'performance' && (
+          <PerformancePage
+            student={student}
+            selectedClass={selectedClass}
+            subjects={subjects}
+            subjectPoints={subjectPoints}
+            examHistory={examHistory}
+            onOpenPractice={() => { setPracticeHubInit(prev => ({ mode: 'mock', olympiad: 'all', seq: prev.seq + 1 })); setNavPage('practice-hub'); }}
+            footerNode={appFooterNode}
           >
-            <div className="subject-card-top">
-              <div className="subject-card-lead">
-                <span className={`subject-icon c${accentIdx}`}>{['◈', '⌬', '✳', '∑'][accentIdx]}</span>
-                <div className="subject-card-kicker">
-                  {s.olympiad && <span className="subject-olympiad-pill">{s.olympiad}</span>}
-                  {s.subject && s.subject !== cardTitle && <span className="subject-name-chip">{s.subject}</span>}
-                </div>
-              </div>
-              <span className={`access-badge ${isPremiumTest ? 'premium' : 'free'}`}>
-                {isLocked ? '🔒 PREMIUM' : isPremiumTest ? '✦ PREMIUM' : 'FREE'}
-              </span>
-            </div>
-            <div className="subject-card-body">
-              <strong className="subject-card-title">{cardTitle}</strong>
-              {s.chapter && <p className="subject-card-chapter" title={s.chapter}>{s.chapter}</p>}
-              <div className="subject-meta-pills">
-                <span className="subject-meta-pill"><b>{s.count}</b> Qs</span>
-                <span className="subject-meta-pill"><b>{s.durationMinutes || 5}</b> min</span>
-                <span className="subject-meta-pill"><b>{marksCount}</b> Marks</span>
-                {difficultyLabel && <span className={`subject-diff-pill diff-${String(s.difficulty).toLowerCase()}`}>{difficultyLabel}</span>}
-              </div>
-            </div>
-            <div className="subject-card-footer">
-              <span className="subject-cta-label">{isLocked ? 'Unlock Premium' : 'Start Mock Test'}</span>
-              <span className="subject-cta-arrow" aria-hidden="true">→</span>
-            </div>
-          </button>;
-        })}</div>}
-          <div className="note">Your exam results are recorded with your student account.</div>
-        </>
-      )}
-    </section>}
+            {dashboardClassPills}
+            {loading ? (
+              <DataLoaderCard title={`Loading Class ${selectedClass} analytics…`} />
+            ) : (
+              <>
+                <MembershipSummaryCard
+                  subscription={subscription}
+                  availablePremiumTests={availablePremiumTests}
+                  onOpenPlans={() => setView('plans')}
+                  onOpenHistory={() => setShowPaymentHistory(true)}
+                  onStartPremiumTest={test => beginExam(test.subject, test.classNumber, test.testId)}
+                />
+                <div className="section-head"><h2>Your points by subject</h2><span>Cumulative points</span></div>
+                {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map(subjectName => {
+                  const score = subjectPoints.find(item => item.subject === subjectName);
+                  return <div className="points-card" key={subjectName}>
+                    <span className="points-subject">{subjectName}</span>
+                    <strong>{score?.points ?? 0}<small> / {score?.totalPoints ?? 0} pts</small></strong>
+                    <span className="points-attempts">{score?.exams ?? 0} submissions</span>
+                  </div>;
+                })}</div>}
+                {dashboardAnalytics && <PerformanceAnalysisSection analytics={dashboardAnalytics} subtitle={`Class ${selectedClass} cumulative performance`} />}
+                {(previousIncorrectCount > 0 || bookmarks.length > 0) && <div className="dashboard-quick-practice">
+                  {previousIncorrectCount > 0 && <button type="button" className="action-outline-accent practice-cta-btn" disabled={practiceLoading} onClick={() => handlePracticeIncorrect({ fromDashboard: true })}>
+                    {practiceLoading ? 'Loading practice…' : `Practice Incorrect Questions (${previousIncorrectCount})`}
+                  </button>}
+                  <button type="button" className="secondary bookmark-cta-btn" onClick={() => setShowBookmarks(true)}>
+                    ★ Bookmark Questions ({bookmarks.length})
+                  </button>
+                </div>}
+                <ExamHistorySection
+                  history={examHistory}
+                  subtitle="All saved attempts"
+                  onReviewAttempt={reviewAttempt}
+                  onRetakeAttempt={item => { setRetakeError(''); setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass }); }}
+                  reviewingAttemptId={reviewingAttemptId}
+                />
+              </>
+            )}
+          </PerformancePage>
+        )}
+        {navPage === 'parent' && (
+          <ParentPage
+            student={student}
+            subscription={subscription}
+            examHistory={examHistory}
+            dashboardAnalytics={dashboardAnalytics}
+            onOpenPlans={() => setView('plans')}
+            onOpenPerformance={() => setNavPage('performance')}
+            footerNode={appFooterNode}
+          />
+        )}
+      </div>
+    )}
+
+    {view === 'subjects' && navPage === 'home' && <div className="portal-main-container">
+      <PortalHomeHero
+        bannerEyebrow={`YOUR NEXT STEP · WELCOME BACK, ${student.name.split(' ')[0].toUpperCase()}`}
+        bannerSecondaryLabel="Interactive Lessons →"
+        onBannerSecondary={() => setNavPage('prep-guide')}
+        classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
+        classCounts={classCounts}
+        selectedClass={selectedClass}
+        onClassChange={val => { setSelectedClass(val); setSelectedLandingSubject(''); setLoading(Boolean(val)); }}
+        subjects={subjects}
+        selectedSubject={selectedLandingSubject}
+        onSubjectChange={setSelectedLandingSubject}
+        loading={loading}
+        error={error}
+        classesError={classesError}
+        onRetryClasses={loadClasses}
+        onContinue={() => {
+          const picked = subjects.find(item => (item.testId || item.subject) === selectedLandingSubject || item.subject === selectedLandingSubject) || subjects[0];
+          if (picked) beginExam(picked.subject, selectedClass, picked.testId);
+          else setNavPage('mock-test');
+        }}
+        onStartPractising={() => setNavPage('topic-practice')}
+        onChooseMode={mode => {
+          const pageMap = { topic: 'topic-practice', mock: 'mock-test', pyq: 'previous-year' };
+          setNavPage(pageMap[mode] || 'practice-hub');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenSofGuide={() => { setNavPage('sof-guide'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+        heroImageSrc={theme === 'light' ? pencilFlightLight : pencilFlight}
+        classPillsNode={dashboardClassPills}
+        loaderNode={loading && selectedClass ? <InlineLoader text={`Loading Class ${selectedClass} mock tests…`} /> : null}
+        footerNode={appFooterNode}
+      />
+    </div>}
 
     {view === 'plans' && <SubscriptionPlansPage
       request={request}
@@ -3042,6 +3357,7 @@ function App() {
       onRefreshSubscription={refreshSubscription}
       onOpenPaymentHistory={() => setShowPaymentHistory(true)}
       onBack={() => { setView('subjects'); loadSubjects(); }}
+      footerNode={appFooterNode}
     />}
 
     {view === 'premium-gate' && <PremiumUpgradeGate
@@ -3050,19 +3366,45 @@ function App() {
       isAuthenticated
       onUpgrade={() => setView('plans')}
       onBack={() => { setLockedTest(null); setView('subjects'); }}
+      footerNode={appFooterNode}
     />}
 
-    {view === 'instructions' && <section className="content narrow">
+    {view === 'instructions' && <section className="content instructions-content">
       <button type="button" className="back" onClick={goBackToDashboard}>← Back to Dashboard</button>
-      <div className="eyebrow">EXAM INSTRUCTIONS</div><h1>{examName || subject}</h1>
-      <div className="instruction-card">
-        <div className="instruction-line"><span>Questions</span><strong>{exam.length} MCQs</strong></div>
-        <div className="instruction-line"><span>Duration</span><strong>{minutes} minutes</strong></div>
-        <div className="instruction-line"><span>Negative Marking</span><strong>{examNegativeMarks > 0 ? `-${examNegativeMarks} per wrong answer` : 'No negative marking'}</strong></div>
-        <div className="instruction-line"><span>Timer Behavior</span><strong>{examAutoSubmit ? 'Auto-submits when timer ends' : 'Manual submit enabled'}</strong></div>
+      <div className="eyebrow">EXAM INSTRUCTIONS</div>
+      <h1>{examName || subject}</h1>
+      <div className="instructions-grid">
+        <div className="instruction-card instructions-summary-card">
+          <div className="instructions-spec-rows">
+            <div className="instruction-line"><span>Questions</span><strong>{exam.length} MCQs</strong></div>
+            <div className="instruction-line"><span>Duration</span><strong>{minutes} minutes</strong></div>
+            <div className="instruction-line"><span>Negative Marking</span><strong>{examNegativeMarks > 0 ? `-${examNegativeMarks} per wrong answer` : 'No negative marking'}</strong></div>
+            <div className="instruction-line"><span>Timer Behavior</span><strong>{examAutoSubmit ? 'Auto-submits when timer ends' : 'Manual submit enabled'}</strong></div>
+          </div>
+          <p className="instructions-note">{examInstructions || 'The timer starts only after you press Start Exam. Read each question carefully before submitting.'}</p>
+        </div>
+        <aside className="instructions-checklist-card">
+          <div className="eyebrow">BEFORE YOU BEGIN</div>
+          <h2>Quick Exam Tips</h2>
+          <ul className="instructions-tips-list">
+            <li><span>1</span><p>Keep rough paper and a pencil ready before clicking <strong>Start Exam</strong>.</p></li>
+            <li><span>2</span><p>Use the <strong>Question Palette</strong> to jump to any question — unattempted tiles stay outlined in orange.</p></li>
+            <li><span>3</span><p>Your answers are auto-evaluated securely by the server right upon submission.</p></li>
+            <li><span>4</span><p>Review explanations, analytics, and download your <strong>Result PDF</strong> immediately after finishing.</p></li>
+          </ul>
+        </aside>
       </div>
-      <p className="muted small">{examInstructions || 'The timer starts only after you press Start Exam. Read each question carefully before submitting.'}</p>
-      <button className="primary full" onClick={() => { examStartedAt.current = Date.now(); setView('exam'); }}>Start Exam →</button>
+      <div className="instructions-start-wrap">
+        <div className="instructions-launch-copy">
+          <strong>Ready when you are!</strong>
+          <span>{exam.length} MCQs · {minutes} minutes · Timer starts only when you press Start Exam</span>
+        </div>
+        <button type="button" className="primary instructions-start-btn" onClick={() => { examStartedAt.current = Date.now(); setView('exam'); }}>
+          <span>Start Exam</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      {appFooterNode}
     </section>}
 
     {view === 'exam' && current && <section className="content exam-content">
@@ -3100,6 +3442,7 @@ function App() {
         </div>
         <ExamQuestionPalette total={exam.length} currentIndex={index} answers={answers} onSelect={setIndex} />
       </div>
+      {appFooterNode}
     </section>}
 
     {view === 'practice' && <PracticeSessionView
@@ -3110,6 +3453,7 @@ function App() {
       onToggleBookmark={toggleBookmark}
       onBackToResult={practiceMeta.returnView === 'result' && result ? () => setView('result') : null}
       onBackToDashboard={goBackToDashboard}
+      footerNode={appFooterNode}
     />}
 
     {view === 'result' && result && <section className="content narrow result-content">
@@ -3170,6 +3514,7 @@ function App() {
         onRetakeAttempt={item => { setRetakeError(''); setRetakeTarget({ examName: item.examName, subject: item.subject, classNumber: item.classNumber || selectedClass }); }}
         reviewingAttemptId={reviewingAttemptId}
       />
+      {appFooterNode}
     </section>}
     <RetakeConfirmModal
       open={Boolean(retakeTarget)}
@@ -3204,7 +3549,7 @@ function App() {
       request={request}
       onClose={() => setShowPaymentHistory(false)}
     />
-    <AppFooter onOpenAdmin={() => setShowAdminConfig(true)} onOpenAdminSubscriptions={() => setShowAdminSubscriptions(true)} onOpenAdminPortal={() => setShowAdminPortal(true)} />
+    <ScrollTopFab />
     {adminModal}
     <ActionLoaderOverlay
       open={startingExam || submitting || Boolean(reviewingAttemptId) || practiceLoading || retaking}

@@ -156,7 +156,8 @@ export function PremiumUpgradeGate({
   isAuthenticated,
   onUpgrade,
   onLogin,
-  onBack
+  onBack,
+  footerNode = null
 }) {
   const isExpired = subscription?.status === 'expired';
   return (
@@ -204,6 +205,7 @@ export function PremiumUpgradeGate({
           </button>
         </div>
       </div>
+      {footerNode}
     </section>
   );
 }
@@ -216,7 +218,8 @@ export function SubscriptionPlansPage({
   onRequireAuth,
   onRefreshSubscription,
   onOpenPaymentHistory,
-  onBack
+  onBack,
+  footerNode = null
 }) {
   const [livePlans, setLivePlans] = useState(plans);
   const [gatewayConfig, setGatewayConfig] = useState({ configured: false, provider: 'razorpay' });
@@ -537,6 +540,7 @@ export function SubscriptionPlansPage({
           <div><strong>Performance Insights</strong><span>Track accuracy, speed, subject mastery, and long-term history.</span></div>
         </div>
       </div>
+      {footerNode}
     </section>
   );
 }
