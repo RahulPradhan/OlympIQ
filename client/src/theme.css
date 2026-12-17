@@ -4483,7 +4483,7 @@ html[data-theme="dark"] .prep-playlist-item.is-active {
 }
 
 .lesson-stage .prep-continue-btn:disabled {
-  opacity: .45;
+  opacity: .46;
 }
 
 html[data-theme="dark"] .lesson-theater {
