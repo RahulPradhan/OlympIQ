@@ -2968,7 +2968,20 @@ html[data-theme="dark"] .question-dots button.active {
 /* Dedicated Nav Subpages */
 .portal-subpage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
+}
+
+.portal-subpage > *,
+.portal-hero-canvas > *,
+.sof-detail-head > *,
+.lesson-stage-body > *,
+.lesson-theater,
+.lesson-stage,
+.lesson-stage-text,
+.lesson-visual-panel,
+.lesson-example-card {
+  min-width: 0;
 }
 
 .portal-page-hero {
@@ -2980,6 +2993,7 @@ html[data-theme="dark"] .question-dots button.active {
     linear-gradient(145deg, rgba(255, 255, 255, .9), rgba(235, 248, 252, .86));
   box-shadow: 0 16px 38px rgba(20, 55, 82, .08);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -4073,7 +4087,7 @@ html[data-theme="dark"] .prep-playlist-item.is-active {
 @media (max-width: 900px) {
   .prep-selector-grid,
   .prep-player-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .prep-playlist-card {
@@ -4082,6 +4096,11 @@ html[data-theme="dark"] .prep-playlist-item.is-active {
 }
 
 @media (max-width: 620px) {
+  .portal-page-hero {
+    padding: 18px 15px;
+    border-radius: 18px;
+  }
+
   .prep-guide-page .sof-detail-card {
     padding: 18px 15px;
   }
@@ -4097,8 +4116,13 @@ html[data-theme="dark"] .prep-playlist-item.is-active {
     gap: 6px;
   }
 
+  .lesson-theater {
+    padding: 10px;
+    border-radius: 18px;
+  }
+
   .lesson-stage {
-    padding: 14px;
+    padding: 14px 12px;
   }
 }
 
@@ -4245,6 +4269,7 @@ html[data-theme="dark"] .prep-playlist-item.is-active {
 .lesson-badge-chip {
   display: inline-block;
   width: max-content;
+  max-width: 100%;
   padding: 5px 11px;
   border-radius: 999px;
   background: rgba(245, 158, 11, .2);
@@ -4609,11 +4634,11 @@ html[data-theme="dark"] .lesson-theater {
 
 @media (max-width: 820px) {
   .lesson-stage-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .lesson-quiz-options {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
