@@ -2477,7 +2477,8 @@ function App() {
   }, [student, view]);
   const [availablePremiumTests, setAvailablePremiumTests] = useState([]);
   const [lockedTest, setLockedTest] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [authChecking, setAuthChecking] = useState(() => Boolean(localStorage.getItem('examly_token')));
+  const [loading, setLoading] = useState(false);
   const [classesLoading, setClassesLoading] = useState(true);
   const [classesAttempt, setClassesAttempt] = useState(1);
   const [classesError, setClassesError] = useState('');
@@ -2599,11 +2600,11 @@ function App() {
 
   useEffect(() => {
     const token = localStorage.getItem('examly_token');
-    if (!token) { setLoading(false); return; }
+    if (!token) { setAuthChecking(false); return; }
     request('/me').then(data => {
       setStudent(data.student);
       setSubscription(data.subscription || null);
-    }).catch(() => localStorage.removeItem('examly_token')).finally(() => setLoading(false));
+    }).catch(() => localStorage.removeItem('examly_token')).finally(() => setAuthChecking(false));
   }, []);
 
   useEffect(() => {
@@ -2926,7 +2927,7 @@ function App() {
     setStudent(null); setShowAuth(false); setShowPublicPlans(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setResult(null); setReview([]); setLastTimeTaken(null); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
   }
 
-  if (classesLoading || (!student && loading)) return <div className="loading-screen" role="status" aria-live="polite">
+  if ((classesLoading && classes.length === 0) || authChecking) return <div className="loading-screen" role="status" aria-live="polite">
     <span className="loading-spinner" aria-hidden="true" />
     <strong>{classesAttempt === 1 ? 'Connecting to the exam server…' : `Waking up the server… retry ${classesAttempt} of ${CLASS_LOAD_MAX_ATTEMPTS}`}</strong>
     <span>This can take a little longer if the server has been idle.</span>
