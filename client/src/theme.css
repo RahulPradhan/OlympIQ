@@ -2986,13 +2986,15 @@ html[data-theme="dark"] .question-dots button.active {
 .portal-page-badge {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   width: max-content;
+  max-width: 100%;
   padding: 6px 12px;
   border-radius: 999px;
   background: rgba(20, 55, 82, .08);
   color: #143752;
-  font: 800 11px/1 Manrope, sans-serif;
+  font: 800 11px/1.25 Manrope, sans-serif;
   letter-spacing: .06em;
 }
 
@@ -3779,9 +3781,7 @@ html[data-theme="dark"] .sof-official-link {
   .sof-hero-split,
   .sof-what-grid,
   .sof-patterns-grid,
-  .sof-syllabus-grid,
-  .prep-selector-grid,
-  .prep-player-layout {
+  .sof-syllabus-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -3830,6 +3830,13 @@ html[data-theme="dark"] .sof-official-link {
   display: grid;
   gap: 15px;
   margin-top: 6px;
+}
+
+.prep-selector-grid > *,
+.prep-player-layout > *,
+.prep-side-stack,
+.prep-player-main {
+  min-width: 0;
 }
 
 .prep-side-stack {
@@ -4061,6 +4068,38 @@ html[data-theme="dark"] .prep-playlist-item.is-active {
   background: linear-gradient(135deg, #0d9488, #14b8a6);
   border-color: #2dd4bf;
   color: #041d1b;
+}
+
+@media (max-width: 900px) {
+  .prep-selector-grid,
+  .prep-player-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .prep-playlist-card {
+    position: static;
+  }
+}
+
+@media (max-width: 620px) {
+  .prep-guide-page .sof-detail-card {
+    padding: 18px 15px;
+  }
+
+  .prep-guide-form .prep-continue-btn {
+    width: 100%;
+    text-align: center;
+  }
+
+  .prep-avail-row {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    gap: 6px;
+  }
+
+  .lesson-stage {
+    padding: 14px;
+  }
 }
 
 /* Interactive Animated Lesson + Audio Theater (100% OlympIQ Branded) */
