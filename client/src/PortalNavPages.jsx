@@ -333,7 +333,7 @@ export function PortalTopNav({
           {onOpenPlans && (
             <button
               type="button"
-              className={`portal-plan-pill ${subscription?.isPremium ? 'is-premium' : ''}`}
+              className={`portal-plan-pill hide-compact ${subscription?.isPremium ? 'is-premium' : ''}`}
               onClick={() => { setMobileMenuOpen(false); onOpenPlans(); }}
             >
               <NavIcon name="plans" size={14} />
@@ -389,6 +389,16 @@ export function PortalTopNav({
               <button type="button" className="portal-nav-link" onClick={() => { setMobileMenuOpen(false); onOpenGuest(); }}>
                 <NavIcon name="mock" size={16} />
                 <span>Guest Exam</span>
+              </button>
+            )}
+            {onOpenPlans && (
+              <button
+                type="button"
+                className={`portal-nav-link ${subscription?.isPremium ? 'is-active' : ''}`}
+                onClick={() => { setMobileMenuOpen(false); onOpenPlans(); }}
+              >
+                <NavIcon name="plans" size={16} />
+                <span>{subscription?.isPremium ? 'Premium Plan' : 'Plans'}</span>
               </button>
             )}
           </div>

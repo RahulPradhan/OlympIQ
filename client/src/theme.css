@@ -1,3 +1,8 @@
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   color: #122c42;
   background-color: #bfe6f7;
@@ -43,6 +48,7 @@ body::after {
   position: relative;
   z-index: 1;
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 .auth-page {
@@ -2414,6 +2420,7 @@ html[data-theme="dark"] .question-dots button.active {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  min-width: 0;
 }
 
 .portal-brand-btn {
@@ -3397,6 +3404,32 @@ html[data-theme="dark"] .sof-section-chip {
 }
 
 @media (max-width: 720px) {
+  .portal-navbar-inner {
+    height: 60px;
+    padding: 0 14px;
+    gap: 8px;
+  }
+
+  .portal-brand-btn {
+    font-size: 16.5px;
+    gap: 7px;
+  }
+
+  .portal-brand-btn img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .portal-nav-right {
+    gap: 6px;
+  }
+
+  .portal-login-cta {
+    padding: 8px 13px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
   .portal-main-container {
     padding: 0 14px;
     margin-top: 16px;
