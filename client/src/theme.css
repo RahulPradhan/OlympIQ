@@ -155,6 +155,68 @@ body::after {
   text-align: center;
 }
 
+.google-auth-btn {
+  margin-top: 14px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 999px;
+  border: 1px solid #d0e3ea;
+  background: #ffffff;
+  color: #14334b;
+  font: 700 13.5px/1 Manrope, sans-serif;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(20, 55, 82, .08);
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+
+.google-auth-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #14b8a6;
+  box-shadow: 0 10px 22px rgba(20, 55, 82, .12);
+}
+
+.google-auth-btn:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 2px;
+  color: #6b8494;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #d5e6ed;
+}
+
+html[data-theme="dark"] .google-auth-btn {
+  background: rgba(255, 255, 255, .94);
+  border-color: rgba(116, 217, 232, .4);
+  color: #102a3b;
+}
+
+html[data-theme="dark"] .auth-divider {
+  color: #9bb8c7;
+}
+
+html[data-theme="dark"] .auth-divider::before,
+html[data-theme="dark"] .auth-divider::after {
+  background: rgba(197, 225, 236, .22);
+}
+
 .auth-card form {
   gap: 10px;
   margin-top: 14px;

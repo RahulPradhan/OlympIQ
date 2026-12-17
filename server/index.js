@@ -377,7 +377,9 @@ function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return `${salt}:${hash}`;
 }
 function verifyPassword(password, stored) {
-  const [salt, original] = stored.split(':');
+  if (!stored || !String(stored).includes(':')) return false;
+  const [salt, original] = String(stored).split(':');
+  if (!salt || !original) return false;
   const actual = crypto.scryptSync(password, salt, 64);
   return crypto.timingSafeEqual(actual, Buffer.from(original, 'hex'));
 }
@@ -846,9 +848,185 @@ app.post('/api/auth/register', (req,res) => {
   subscriptionStore.syncUser(student);
   res.json({ token, student:{ id:student.id, name:student.name, email:student.email, mobile:student.mobile } });
 });
+async function verifyGoogleCredentials({ credential, accessToken }) {
+  const expectedClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  if (!expectedClientId) {
+    const err = new Error('Google Sign-In is not configured on the server yet (missing GOOGLE_CLIENT_ID).');
+    err.status = 503;
+    throw err;
+  }
+
+  if (credential) {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(String(credential))}`);
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.email) {
+      const err = new Error('Google could not verify your sign-in token. Please try again.');
+      err.status = 401;
+      throw err;
+    }
+    if (String(payload.aud || '') !== expectedClientId) {
+      const err = new Error('Google sign-in token audience mismatch.');
+      err.status = 401;
+      throw err;
+    }
+    const emailVerified = payload.email_verified === true || String(payload.email_verified).toLowerCase() === 'true';
+    if (!emailVerified) {
+      const err = new Error('Your Google account email must be verified before signing in.');
+      err.status = 403;
+      throw err;
+    }
+    return {
+      sub: String(payload.sub || ''),
+      email: String(payload.email).trim().toLowerCase(),
+      name: String(payload.name || payload.email.split('@')[0] || 'Student').trim(),
+      picture: String(payload.picture || '').trim()
+    };
+  }
+
+  if (accessToken) {
+    const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(String(accessToken))}`);
+    const info = await infoRes.json().catch(() => ({}));
+    const tokenAudience = String(info.aud || info.azp || '').trim();
+    if (!infoRes.ok || tokenAudience !== expectedClientId) {
+      const err = new Error('Google access token could not be verified for this application.');
+      err.status = 401;
+      throw err;
+    }
+
+    const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${String(accessToken)}` }
+    });
+    const profile = await userRes.json().catch(() => ({}));
+    if (!userRes.ok || !profile.email) {
+      const err = new Error('Could not fetch verified Google profile.');
+      err.status = 401;
+      throw err;
+    }
+    const emailVerified = profile.email_verified === true || String(profile.email_verified).toLowerCase() === 'true';
+    if (!emailVerified) {
+      const err = new Error('Your Google account email must be verified before signing in.');
+      err.status = 403;
+      throw err;
+    }
+    return {
+      sub: String(profile.sub || info.sub || ''),
+      email: String(profile.email).trim().toLowerCase(),
+      name: String(profile.name || profile.email.split('@')[0] || 'Student').trim(),
+      picture: String(profile.picture || '').trim()
+    };
+  }
+
+  const err = new Error('Missing Google sign-in token.');
+  err.status = 400;
+  throw err;
+}
+
+app.get('/api/auth/config', (_req, res) => {
+  res.json({
+    googleClientId: String(process.env.GOOGLE_CLIENT_ID || '').trim()
+  });
+});
+
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const profile = await verifyGoogleCredentials(req.body || {});
+    const users = readUsers();
+    let student = users.find(u =>
+      (profile.sub && u.googleSub === profile.sub) ||
+      String(u.email || '').trim().toLowerCase() === profile.email
+    );
+    const previousUsers = fs.readFileSync(USERS_FILE, 'utf8');
+
+    if (student) {
+      let changed = false;
+      if (profile.sub && student.googleSub !== profile.sub) {
+        student.googleSub = profile.sub;
+        changed = true;
+      }
+      if (!student.name && profile.name) {
+        student.name = profile.name;
+        changed = true;
+      }
+      if (profile.picture && student.avatarUrl !== profile.picture) {
+        student.avatarUrl = profile.picture;
+        changed = true;
+      }
+      if (!student.authProvider) {
+        student.authProvider = 'google';
+        changed = true;
+      }
+      try {
+        if (changed) writeUsers(users);
+        appendAccountRecord('LoginHistory', {
+          StudentId: student.id,
+          FullName: student.name,
+          Email: student.email,
+          Mobile: student.mobile || '',
+          LoggedInAt: indiaTimestamp()
+        });
+      } catch (e) {
+        try { fs.writeFileSync(USERS_FILE, previousUsers); } catch {}
+        return res.status(500).json({ error: `Could not save Google login data: ${e.message}` });
+      }
+    } else {
+      student = {
+        id: crypto.randomUUID(),
+        name: profile.name,
+        email: profile.email,
+        mobile: '',
+        passwordHash: '',
+        authProvider: 'google',
+        googleSub: profile.sub,
+        avatarUrl: profile.picture,
+        registeredAt: new Date().toISOString()
+      };
+      users.push(student);
+      try {
+        writeUsers(users);
+        appendAccountRecord('Registrations', {
+          StudentId: student.id,
+          FullName: student.name,
+          Email: student.email,
+          Mobile: '',
+          RegisteredAt: indiaTimestamp(new Date(student.registeredAt))
+        });
+        appendAccountRecord('LoginHistory', {
+          StudentId: student.id,
+          FullName: student.name,
+          Email: student.email,
+          Mobile: '',
+          LoggedInAt: indiaTimestamp()
+        });
+      } catch (e) {
+        try { fs.writeFileSync(USERS_FILE, previousUsers); } catch {}
+        return res.status(500).json({ error: `Could not save Google registration data: ${e.message}` });
+      }
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    sessions.set(token, student.id);
+    subscriptionStore.syncUser(student);
+    return res.json({
+      token,
+      student: {
+        id: student.id,
+        name: student.name,
+        email: student.email,
+        mobile: student.mobile || '',
+        authProvider: student.authProvider || 'google',
+        avatarUrl: student.avatarUrl || ''
+      }
+    });
+  } catch (e) {
+    return res.status(e.status || 500).json({ error: e.message || 'Could not sign in with Google.' });
+  }
+});
+
 app.post('/api/auth/login', (req,res) => {
   const { email, password } = req.body || {};
   const student = readUsers().find(u => u.email === String(email || '').trim().toLowerCase());
+  if (student && !student.passwordHash)
+    return res.status(401).json({ error:'This account uses Google Sign-In. Please click Continue with Google.' });
   if (!student || !verifyPassword(String(password || ''), student.passwordHash))
     return res.status(401).json({ error:'Incorrect email or password.' });
   try {
@@ -925,7 +1103,14 @@ app.get('/api/me', auth, (req,res) => {
   subscriptionStore.syncUser(req.student);
   const subscription = subscriptionStore.getUserSubscriptionSummary(req.student.id);
   res.json({
-    student:{ id:req.student.id, name:req.student.name, email:req.student.email, mobile:req.student.mobile },
+    student:{
+      id:req.student.id,
+      name:req.student.name,
+      email:req.student.email,
+      mobile:req.student.mobile || '',
+      authProvider:req.student.authProvider || 'local',
+      avatarUrl:req.student.avatarUrl || ''
+    },
     subscription
   });
 });

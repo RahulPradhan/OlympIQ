@@ -1623,6 +1623,29 @@ function useHeaderScrolled() {
   return { headerScrolled, headerHidden };
 }
 
+let googleScriptPromise = null;
+function loadGoogleIdentityScript() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('Browser required for Google Sign-In.'));
+  if (window.google?.accounts?.oauth2) return Promise.resolve(window.google);
+  if (googleScriptPromise) return googleScriptPromise;
+  googleScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.google?.accounts?.oauth2) resolve(window.google);
+      else reject(new Error('Google Identity script loaded without OAuth support.'));
+    };
+    script.onerror = () => {
+      googleScriptPromise = null;
+      reject(new Error('Could not load Google Sign-In script. Check your internet connection.'));
+    };
+    document.head.appendChild(script);
+  });
+  return googleScriptPromise;
+}
+
 function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }) {
   const [mode, setMode] = useState('register');
   const [loginMethod, setLoginMethod] = useState('password');
@@ -1635,6 +1658,18 @@ function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }
   const [demoOtp, setDemoOtp] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState(() => String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim());
+
+  useEffect(() => {
+    let active = true;
+    request('/auth/config')
+      .then(cfg => {
+        if (active && cfg?.googleClientId) setGoogleClientId(String(cfg.googleClientId).trim());
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1668,6 +1703,53 @@ function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }
     finally { setBusy(false); }
   }
 
+  async function startGoogleAuth() {
+    setError('');
+    if (!googleClientId) {
+      setError('Google Sign-In requires GOOGLE_CLIENT_ID to be configured on the server.');
+      return;
+    }
+    setGoogleBusy(true);
+    try {
+      const google = await loadGoogleIdentityScript();
+      const tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: googleClientId,
+        scope: 'openid email profile',
+        callback: async tokenResponse => {
+          if (tokenResponse?.error || !tokenResponse?.access_token) {
+            setGoogleBusy(false);
+            if (tokenResponse?.error && tokenResponse.error !== 'popup_closed_by_user') {
+              setError(tokenResponse.error_description || 'Google authentication was cancelled.');
+            }
+            return;
+          }
+          try {
+            const data = await request('/auth/google', {
+              method: 'POST',
+              body: JSON.stringify({ accessToken: tokenResponse.access_token })
+            });
+            localStorage.setItem('examly_token', data.token);
+            onLogin(data.student);
+          } catch (err) {
+            setError(err.message || 'Could not complete Google Sign-In.');
+          } finally {
+            setGoogleBusy(false);
+          }
+        },
+        error_callback: err => {
+          setGoogleBusy(false);
+          if (err?.type && err.type !== 'popup_closed') {
+            setError('Could not open Google Sign-In popup. Please allow popups and try again.');
+          }
+        }
+      });
+      tokenClient.requestAccessToken({ prompt: 'select_account' });
+    } catch (err) {
+      setGoogleBusy(false);
+      setError(err.message || 'Could not start Google Sign-In.');
+    }
+  }
+
   return <div className="auth-page">
     <div className="auth-layout">
       <div className="auth-card">
@@ -1679,6 +1761,21 @@ function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }
         <div className="eyebrow">STUDENT PORTAL</div>
         <h1>{mode === 'register' ? 'Create your account.' : 'Welcome back.'}</h1>
         <p className="muted">Sign in to access your examinations and results.</p>
+        <button
+          type="button"
+          className="google-auth-btn"
+          disabled={busy || googleBusy}
+          onClick={startGoogleAuth}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.52 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3.01h3.86c2.26-2.09 3.59-5.17 3.59-8.83z" />
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3.01c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+            <path fill="#FBBC05" d="M5.27 14.28c-.24-.72-.38-1.49-.38-2.28s.14-1.56.38-2.28V6.63H1.29C.47 8.26 0 10.08 0 12s.47 3.74 1.29 5.37l3.98-3.09z" />
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.63l3.98 3.09c.95-2.85 3.6-4.97 6.73-4.97z" />
+          </svg>
+          <span>{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}</span>
+        </button>
+        <div className="auth-divider"><span>or continue with email / mobile</span></div>
         {mode === 'login' && <div className="auth-tabs">
           <button type="button" className={loginMethod === 'password' ? 'active' : ''} onClick={() => { setLoginMethod('password'); setError(''); }}>Password</button>
           <button type="button" className={loginMethod === 'otp' ? 'active' : ''} onClick={() => { setLoginMethod('otp'); setError(''); }}>Mobile OTP</button>
