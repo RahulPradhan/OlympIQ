@@ -1551,7 +1551,7 @@ async function request(path, options = {}) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(data.error || 'Something went wrong.');
+    const error = new Error(data.error || `Request failed (${response.status})`);
     error.status = response.status;
     error.code = data.code;
     error.data = data;
