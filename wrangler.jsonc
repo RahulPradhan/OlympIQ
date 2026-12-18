@@ -3,7 +3,8 @@
   "name": "olympiq",
   "compatibility_date": "2026-12-18",
   "assets": {
-    "directory": "./dist",
+    "directory": "dist",
+    "emptyOutDir": true,
     "not_found_handling": "single-page-application"
   },
   "observability": { "enabled": true }
