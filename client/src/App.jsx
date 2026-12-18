@@ -1705,15 +1705,28 @@ function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }
 
   async function startGoogleAuth() {
     setError('');
-    if (!googleClientId) {
-      setError('Google Sign-In requires GOOGLE_CLIENT_ID to be configured on the server.');
-      return;
-    }
     setGoogleBusy(true);
     try {
+      let resolvedClientId = googleClientId;
+      if (!resolvedClientId) {
+        try {
+          const cfg = await request('/auth/config');
+          resolvedClientId = String(cfg?.googleClientId || '').trim();
+          if (resolvedClientId) setGoogleClientId(resolvedClientId);
+        } catch (cfgErr) {
+          setGoogleBusy(false);
+          setError(`Backend /api/auth/config unavailable (${cfgErr.message || '404'}). Deploy the latest server code to Render or run the local server.`);
+          return;
+        }
+      }
+      if (!resolvedClientId) {
+        setGoogleBusy(false);
+        setError('Google Sign-In requires GOOGLE_CLIENT_ID to be configured on the server.');
+        return;
+      }
       const google = await loadGoogleIdentityScript();
       const tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: googleClientId,
+        client_id: resolvedClientId,
         scope: 'openid email profile',
         callback: async tokenResponse => {
           if (tokenResponse?.error || !tokenResponse?.access_token) {

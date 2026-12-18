@@ -16,6 +16,21 @@ import {
 import { createAdminStore } from './adminDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+for (const envPath of [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')]) {
+  if (!fs.existsSync(envPath)) continue;
+  for (const rawLine of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) process.env[key] = val;
+  }
+}
 const DEFAULT_DATA = path.join(__dirname, 'data');
 const DATA = path.resolve(process.env.DATA_DIR || DEFAULT_DATA);
 const QUESTIONS_FILE = path.join(DATA, 'questions.xlsx');
