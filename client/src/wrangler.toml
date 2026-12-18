@@ -1,0 +1,14 @@
+name = "olympiq"
+main = "src/worker.ts"
+compatibility_date = "2026-12-16"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[vars]
+GOOGLE_CLIENT_ID = "850321760789-558qdc3vhbb0mgop03c8k2a8jpls5h70.apps.googleusercontent.com"
+GOOGLE_REDIRECT_URI = "https://olympiq.publiciq.workers.dev/api/auth/google/callback"
+CLIENT_URL = "https://olympiq.publiciq.workers.dev"

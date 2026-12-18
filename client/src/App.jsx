@@ -1665,7 +1665,8 @@ function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }
     let active = true;
     request('/auth/config')
       .then(cfg => {
-        if (active && cfg?.googleClientId) setGoogleClientId(String(cfg.googleClientId).trim());
+        const cid = String(cfg?.googleClientId || cfg?.clientId || '').trim();
+        if (active && cid) setGoogleClientId(cid);
       })
       .catch(() => {});
     return () => { active = false; };
@@ -1711,7 +1712,7 @@ function Auth({ onLogin, onBack, onNavigate, theme, onToggleTheme, onOpenAdmin }
       if (!resolvedClientId) {
         try {
           const cfg = await request('/auth/config');
-          resolvedClientId = String(cfg?.googleClientId || '').trim();
+          resolvedClientId = String(cfg?.googleClientId || cfg?.clientId || '').trim();
           if (resolvedClientId) setGoogleClientId(resolvedClientId);
         } catch (cfgErr) {
           setGoogleBusy(false);
