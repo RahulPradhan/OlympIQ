@@ -157,3 +157,8 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 .node_modules
+
+*.db-shm
+*.db-wal
+.wrangler/
+
