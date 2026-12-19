@@ -45,7 +45,8 @@ function isLetterSelected(answerValue, letter) {
 }
 
 
-const API = import.meta.env.DEV ? '/api' : 'https://olympiabee.onrender.com/api';
+// const API = import.meta.env.DEV ? '/api' : 'https://olympiabee.onrender.com/api';
+const API = '/api';
 const LETTERS = ['A', 'B', 'C', 'D'];
 const CLASS_LOAD_MAX_ATTEMPTS = 3;
 const HEADER_IDLE_REVEAL_MS = 2200;
