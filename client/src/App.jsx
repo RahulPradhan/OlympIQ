@@ -52,6 +52,18 @@ const CLASS_LOAD_MAX_ATTEMPTS = 3;
 const HEADER_IDLE_REVEAL_MS = 2200;
 const RAINBOW_HOVER_SELECTOR = '.auth-layout, .content, .landing-card, .guest-selection, .guest-page .question-card, .guest-page .result-card';
 const CONFETTI_COLORS = ['#e85d4a', '#f4c542', '#4b9fe1', '#49b583', '#cf4e88', '#8e6bd1', '#f18b3b'];
+const NAV_RETURN_LABELS = {
+  home: 'Home',
+  about: 'About',
+  'sof-guide': 'SOF Guide',
+  'prep-guide': 'Prep Guide',
+  'practice-hub': 'Practice',
+  'topic-practice': 'Topic Practice',
+  'mock-test': 'Mock Tests',
+  'previous-year': 'Previous Year',
+  performance: 'Performance',
+  parent: 'Parent'
+};
 const DEFAULT_PERFORMANCE_CONFIG = {
   examNameTemplate: '{subject} Exam',
   thresholds: [
@@ -804,6 +816,7 @@ function ReviewPracticeActions({
   onPracticeIncorrect,
   onOpenBookmarks,
   onBackToDashboard,
+  backLabel = 'Back to Practice',
   notice,
   actionError
 }) {
@@ -830,7 +843,7 @@ function ReviewPracticeActions({
       <button type="button" className="secondary bookmark-cta-btn" onClick={onOpenBookmarks}>
         ★ Bookmark Questions{bookmarkCount > 0 ? ` (${bookmarkCount})` : ''}
       </button>
-      <button type="button" className="action-ghost" onClick={onBackToDashboard}>← Back to Dashboard</button>
+      <button type="button" className="action-ghost" onClick={onBackToDashboard}>← {backLabel}</button>
     </div>
     {notice && <p className="review-practice-notice" role="status" aria-live="polite">{notice}</p>}
     {actionError && <p className="error review-practice-error" role="alert">{actionError}</p>}
@@ -874,6 +887,7 @@ function PracticeSessionView({
   onToggleBookmark,
   onBackToResult,
   onBackToDashboard,
+  backLabel = 'Back to Practice',
   footerNode = null
 }) {
   const [index, setIndex] = useState(0);
@@ -895,7 +909,7 @@ function PracticeSessionView({
       <div className="empty">No questions are available in this practice set yet.</div>
       <div className="result-actions">
         {onBackToResult && <button type="button" className="secondary" onClick={onBackToResult}>Back to Result</button>}
-        <button type="button" className="primary" onClick={onBackToDashboard}>Back to Dashboard</button>
+        <button type="button" className="primary" onClick={onBackToDashboard}>{backLabel}</button>
       </div>
       {footerNode}
     </section>;
@@ -937,7 +951,7 @@ function PracticeSessionView({
       <div className="result-actions">
         <button type="button" className="primary retake-btn" onClick={resetPractice}>↻ Practice Again</button>
         {onBackToResult && <button type="button" className="secondary" onClick={onBackToResult}>Review All Answers</button>}
-        <button type="button" className="secondary" onClick={onBackToDashboard}>Back to Dashboard</button>
+        <button type="button" className="secondary" onClick={onBackToDashboard}>{backLabel}</button>
       </div>
       {footerNode}
     </section>;
@@ -947,8 +961,8 @@ function PracticeSessionView({
     <div className="practice-top-bar">
       {onBackToResult
         ? <button type="button" className="back" onClick={onBackToResult}>← Back to Result</button>
-        : <button type="button" className="back" onClick={onBackToDashboard}>← Back to Dashboard</button>}
-      <button type="button" className="secondary practice-dashboard-btn" onClick={onBackToDashboard}>Back to Dashboard</button>
+        : <button type="button" className="back" onClick={onBackToDashboard}>← {backLabel}</button>}
+      <button type="button" className="secondary practice-dashboard-btn" onClick={onBackToDashboard}>{backLabel}</button>
     </div>
 
     <div className="exam-header">
@@ -2283,12 +2297,12 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
           type="button"
           className="back exam-back-link"
           onClick={() => {
-            if (Object.keys(answers).length === 0 || confirm('Leave this test and return to Dashboard? Your current answers will not be submitted.')) {
+            if (Object.keys(answers).length === 0 || confirm('Leave this test and return to Guest Exam selection? Your current answers will not be submitted.')) {
               goGuestDashboard();
             }
           }}
         >
-          ← Back to Dashboard
+          ← Back to Guest Exam
         </button>
         <div className="exam-header">
           <div><div className="eyebrow">{selectedSubject.toUpperCase()} · CLASS {selectedClass}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
@@ -2333,6 +2347,7 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
         onToggleBookmark={toggleGuestBookmark}
         onBackToResult={result ? () => setView(practiceMeta.returnView || 'result') : null}
         onBackToDashboard={goGuestDashboard}
+        backLabel="Back to Guest Exam"
       />}
 
       {view === 'result' && result && <div className="guest-result">
@@ -2363,6 +2378,7 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
           onPracticeIncorrect={handleGuestPracticeIncorrect}
           onOpenBookmarks={() => setShowBookmarks(true)}
           onBackToDashboard={goGuestDashboard}
+          backLabel="Back to Guest Exam"
           notice={actionNotice}
           actionError={actionError}
         />
@@ -2384,7 +2400,7 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
         <div className="guest-result-actions">
           <button type="button" className="primary retake-btn" onClick={() => { setRetakeError(''); setRetakeTarget({ examName, subject: selectedSubject, classNumber: selectedClass }); }}>↻ Retake Test</button>
           <button type="button" className="action-outline-accent pdf-cta-btn" disabled={downloadingPdf} onClick={triggerGuestPdf}>{downloadingPdf ? 'Preparing PDF…' : '⤓ Download Result PDF'}</button>
-          <button type="button" className="action-ghost" onClick={goGuestDashboard}>← Back to Dashboard</button>
+          <button type="button" className="action-ghost" onClick={goGuestDashboard}>← Back to Guest Exam</button>
           <button type="button" className="action-ghost" onClick={onBack}>Back to portal</button>
         </div>
         <ExamHistorySection
@@ -3457,6 +3473,9 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  const backDestinationLabel = NAV_RETURN_LABELS[navPage] || 'Practice';
+  const backButtonText = `Back to ${backDestinationLabel}`;
+
   const dashboardClassPills = <ClassPillsBar
     items={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus) : classes}
     classCounts={classCounts}
@@ -3722,7 +3741,7 @@ function App() {
     />}
 
     {view === 'instructions' && <section className="content instructions-content">
-      <button type="button" className="back" onClick={goBackToDashboard}>← Back to Dashboard</button>
+      <button type="button" className="back" onClick={goBackToDashboard}>← {backButtonText}</button>
       <div className="eyebrow">EXAM INSTRUCTIONS</div>
       <h1>{examName || subject}</h1>
       <div className="instructions-grid">
@@ -3764,12 +3783,12 @@ function App() {
         type="button"
         className="back exam-back-link"
         onClick={() => {
-          if (answered === 0 || confirm('Leave this test and return to Dashboard? Your current answers will not be submitted.')) {
+          if (answered === 0 || confirm(`Leave this test and go back to ${backDestinationLabel}? Your current answers will not be submitted.`)) {
             goBackToDashboard();
           }
         }}
       >
-        ← Back to Dashboard
+        ← {backButtonText}
       </button>
       <div className="exam-header"><div><div className="eyebrow">{(examName || subject).toUpperCase()}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
         <div className={`timer ${remaining <= 60 ? 'urgent' : ''}`}>◷ {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</div>
@@ -3805,6 +3824,7 @@ function App() {
       onToggleBookmark={toggleBookmark}
       onBackToResult={practiceMeta.returnView === 'result' && result ? () => setView('result') : null}
       onBackToDashboard={goBackToDashboard}
+      backLabel={backButtonText}
       footerNode={appFooterNode}
     />}
 
@@ -3834,6 +3854,7 @@ function App() {
         onPracticeIncorrect={() => handlePracticeIncorrect({ fromDashboard: false })}
         onOpenBookmarks={() => setShowBookmarks(true)}
         onBackToDashboard={goBackToDashboard}
+        backLabel={backButtonText}
         notice={actionNotice}
         actionError={actionError}
       />
@@ -3856,7 +3877,7 @@ function App() {
       <div className="result-actions">
         <button type="button" className="primary retake-btn" onClick={() => { setRetakeError(''); setRetakeTarget({ examName, subject, classNumber: selectedClass }); }}>↻ Retake Test</button>
         <button type="button" className="action-outline-accent pdf-cta-btn" disabled={downloadingPdf} onClick={triggerStudentPdf}>{downloadingPdf ? 'Preparing PDF…' : '⤓ Download Result PDF'}</button>
-        <button type="button" className="action-ghost" onClick={goBackToDashboard}>← Back to Dashboard</button>
+        <button type="button" className="action-ghost" onClick={goBackToDashboard}>← {backButtonText}</button>
       </div>
       <ExamHistorySection
         history={examHistory}
