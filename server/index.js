@@ -66,6 +66,10 @@ if (DATA !== DEFAULT_DATA) {
 const PORT = process.env.PORT || 3001;
 const app = express();
 app.use(cors());
+app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
 app.use(express.json({
   limit: '15mb',
   verify: (req, _res, buf) => {
