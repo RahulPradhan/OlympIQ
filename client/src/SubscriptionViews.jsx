@@ -34,6 +34,36 @@ export function formatShortDate(value) {
   return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+function PlanFeatureIcon({ name, size = 18 }) {
+  const props = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '2',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': 'true'
+  };
+  switch (name) {
+    case 'crown':
+      return <svg {...props}><path d="m3 18 2-10 4.5 4L12 5l2.5 7L19 8l2 10Z" /><path d="M5 21h14" /></svg>;
+    case 'bolt':
+      return <svg {...props}><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" /></svg>;
+    case 'book':
+      return <svg {...props}><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" /></svg>;
+    case 'bulb':
+      return <svg {...props}><path d="M9 18h6" /><path d="M10 22h4" /><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14" /></svg>;
+    case 'chart':
+      return <svg {...props}><path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" /></svg>;
+    case 'shield':
+      return <svg {...props}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="m9 12 2 2 4-4" /></svg>;
+    default:
+      return <svg {...props}><path d="m12 3 2.4 5.2 5.6.8-4 4 1 5.6L12 16l-5 2.6 1-5.6-4-4 5.6-.8L12 3Z" /></svg>;
+  }
+}
+
 export function formatDateTime(value) {
   if (!value) return '—';
   const date = new Date(value);
@@ -360,17 +390,23 @@ export function SubscriptionPlansPage({
         )}
       </div>
 
-      <div className="plans-hero">
-        <div className="eyebrow">OLYMPIQ PREMIUM</div>
+      <div className="plans-hero plans-hero-card">
+        <div className="plans-hero-badge">
+          <PlanFeatureIcon name="crown" size={15} />
+          <span>OLYMPIQ PREMIUM</span>
+        </div>
         <h1>Unlock Complete Olympiad Preparation</h1>
         <p className="muted">
           Practice with full-length Premium Olympiad Mock Tests, step-by-step explanations, chapter analytics, and complete exam history.
         </p>
         {student && subscription && (
           <div className={`plans-current-banner ${isPremium ? 'premium' : subscription.status === 'expired' ? 'expired' : 'free'}`}>
-            <strong>
-              Current Status: {isPremium ? `${subscription.planName} (Active)` : subscription.status === 'expired' ? 'Expired Membership' : 'Free Plan'}
-            </strong>
+            <span className="plans-banner-lead">
+              <span className="plans-banner-ico"><PlanFeatureIcon name={isPremium ? 'crown' : 'shield'} size={16} /></span>
+              <strong>
+                Current Status: {isPremium ? `${subscription.planName} (Active)` : subscription.status === 'expired' ? 'Expired Membership' : 'Free Plan'}
+              </strong>
+            </span>
             <span>
               {isPremium
                 ? `Valid until ${formatShortDate(subscription.expiryDate)} · ${subscription.remainingDays} days remaining`
@@ -476,18 +512,26 @@ export function SubscriptionPlansPage({
         <div className="empty is-loading"><span className="loading-spinner sm" aria-hidden="true" /><span>Loading subscription plans…</span></div>
       ) : (
         <div className="plans-grid">
-          {livePlans.map(plan => {
+          {livePlans.map((plan, idx) => {
             const isFreePlan = Number(plan.priceInr) <= 0;
             const isCurrent = student && (
               (isFreePlan && !isPremium) ||
               (!isFreePlan && isPremium && currentPlanId === plan.planId)
             );
             const isPopular = plan.planId === 'plan-yearly-premium' || Number(plan.durationDays) >= 365;
+            const toneClass = isFreePlan ? 'plan-tone-sky' : isPopular ? 'plan-tone-amber' : idx % 2 === 1 ? 'plan-tone-violet' : 'plan-tone-teal';
+            const tierIconName = isFreePlan ? 'book' : isPopular ? 'crown' : 'bolt';
             return (
-              <article key={plan.planId} className={`plan-card ${isPopular ? 'is-popular' : ''} ${isCurrent ? 'is-current' : ''}`}>
+              <article key={plan.planId} className={`plan-card ${toneClass} ${isPopular ? 'is-popular' : ''} ${isCurrent ? 'is-current' : ''}`}>
                 <div className="plan-card-head">
-                  {isPopular && <span className="plan-pill">BEST VALUE</span>}
-                  {isCurrent && <span className="plan-pill current">CURRENT PLAN</span>}
+                  <div className="plan-card-top-row">
+                    <span className="plan-tier-icon"><PlanFeatureIcon name={tierIconName} size={20} /></span>
+                    <div className="plan-card-pills">
+                      {isFreePlan && !isCurrent && <span className="plan-pill starter">FREE STARTER</span>}
+                      {isPopular && <span className="plan-pill">★ BEST VALUE</span>}
+                      {isCurrent && <span className="plan-pill current">✓ CURRENT PLAN</span>}
+                    </div>
+                  </div>
                   <h2>{plan.planName}</h2>
                   <p className="muted small">{plan.description}</p>
                 </div>
@@ -498,8 +542,8 @@ export function SubscriptionPlansPage({
                 </div>
 
                 <ul className="plan-features">
-                  {(plan.features || []).map((feature, idx) => (
-                    <li key={idx}><span>✓</span><span>{feature}</span></li>
+                  {(plan.features || []).map((feature, fIdx) => (
+                    <li key={fIdx}><span className="plan-check-badge">✓</span><span>{feature}</span></li>
                   ))}
                 </ul>
 
@@ -511,7 +555,7 @@ export function SubscriptionPlansPage({
                   ) : (
                     <button
                       type="button"
-                      className="primary full"
+                      className="primary full plan-subscribe-btn"
                       disabled={paymentStage === 'creating' || paymentStage === 'verifying'}
                       onClick={() => startCheckout(plan)}
                     >
@@ -530,14 +574,29 @@ export function SubscriptionPlansPage({
       )}
 
       <div className="premium-benefits-strip">
-        <div>
-          <h3>Why students choose OlympIQ Premium</h3>
-          <p className="muted small">Built for young learners in Classes 1–10 with secure server-verified payments and zero automatic surprise renewals.</p>
+        <div className="premium-benefits-head">
+          <span className="plans-benefits-badge"><PlanFeatureIcon name="shield" size={16} /></span>
+          <div>
+            <h3>Why students choose OlympIQ Premium</h3>
+            <p className="muted small">Built for young learners in Classes 1–12 with secure server-verified payments and zero automatic surprise renewals.</p>
+          </div>
         </div>
         <div className="premium-benefits-grid">
-          <div><strong>Full Olympiad Mock Bank</strong><span>Attempt every Premium Olympiad test across subjects and classes.</span></div>
-          <div><strong>Rich Explanations</strong><span>Understand every concept clearly after submission.</span></div>
-          <div><strong>Performance Insights</strong><span>Track accuracy, speed, subject mastery, and long-term history.</span></div>
+          <div className="benefit-card tone-blue">
+            <span className="benefit-icon"><PlanFeatureIcon name="crown" size={18} /></span>
+            <strong>Full Olympiad Mock Bank</strong>
+            <span>Attempt every Premium Olympiad test across subjects and classes.</span>
+          </div>
+          <div className="benefit-card tone-teal">
+            <span className="benefit-icon"><PlanFeatureIcon name="bulb" size={18} /></span>
+            <strong>Rich Explanations</strong>
+            <span>Understand every concept clearly after submission.</span>
+          </div>
+          <div className="benefit-card tone-purple">
+            <span className="benefit-icon"><PlanFeatureIcon name="chart" size={18} /></span>
+            <strong>Performance Insights</strong>
+            <span>Track accuracy, speed, subject mastery, and long-term history.</span>
+          </div>
         </div>
       </div>
       {footerNode}

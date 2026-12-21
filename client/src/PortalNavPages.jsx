@@ -264,6 +264,18 @@ export function NavIcon({ name, size = 16, className = '' }) {
       return <svg {...common}><path d="M4 7h16" /><path d="M4 12h16" /><path d="M4 17h16" /></svg>;
     case 'close':
       return <svg {...common}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>;
+    case 'lock':
+      return <svg {...common}><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>;
+    case 'bookmark':
+      return <svg {...common}><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" /></svg>;
+    case 'bolt':
+      return <svg {...common}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>;
+    case 'help':
+      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.2-2.3 3.7" /><path d="M12 17h.01" /></svg>;
+    case 'refresh':
+      return <svg {...common}><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16" /><path d="M8 16H3v5" /></svg>;
+    case 'sparkles':
+      return <svg {...common}><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" /></svg>;
     default:
       return <svg {...common}><circle cx="12" cy="12" r="8" /></svg>;
   }
@@ -2180,11 +2192,13 @@ export function PracticeHubPage({
         <div className="dashboard-quick-practice" style={{ marginBottom: 16 }}>
           {previousIncorrectCount > 0 && (
             <button type="button" className="action-outline-accent practice-cta-btn" disabled={practiceLoading} onClick={onStartIncorrectPractice}>
-              {practiceLoading ? 'Loading practice…' : `Practice Incorrect Questions (${previousIncorrectCount})`}
+              <NavIcon name="refresh" size={15} />
+              <span>{practiceLoading ? 'Loading practice…' : `Practice Incorrect Questions (${previousIncorrectCount})`}</span>
             </button>
           )}
           <button type="button" className="secondary bookmark-cta-btn" onClick={onOpenBookmarks}>
-            ★ Bookmarked Questions ({bookmarkCount})
+            <NavIcon name="bookmark" size={15} />
+            <span>Bookmarked Questions ({bookmarkCount})</span>
           </button>
         </div>
       )}
@@ -2192,7 +2206,7 @@ export function PracticeHubPage({
       <div className="sof-detail-card">
         <div className="prep-selector-row">
           <label className="prep-field">
-            <span>Class</span>
+            <span className="prep-field-label"><NavIcon name="layers" size={13} /> Class</span>
             <span className="select-control">
               <select value={selectedClass} onChange={e => onClassChange(e.target.value)}>
                 {classes.map(c => (
@@ -2203,7 +2217,7 @@ export function PracticeHubPage({
             </span>
           </label>
           <label className="prep-field">
-            <span>Olympiad</span>
+            <span className="prep-field-label"><NavIcon name="award" size={13} /> Olympiad</span>
             <span className="select-control">
               <select value={olympiadFilter} onChange={e => setOlympiadFilter(e.target.value)}>
                 <option value="all">All Olympiads ({subjects.length})</option>
@@ -2223,56 +2237,72 @@ export function PracticeHubPage({
         ) : filtered.length === 0 ? (
           <div className="empty" style={{ marginTop: 14 }}>No tests published for this filter yet.</div>
         ) : (
-          <div className="subject-grid" style={{ marginTop: 16 }}>
-            {(() => {
-              let prevIdx = -1;
-              return filtered.map((s, i) => {
-                const isPremium = s.accessType === 'premium';
-                const seedStr = `${s.testId || s.subject || ''}-${selectedClass || ''}-${i}`;
-                let raw = 0;
-                for (let k = 0; k < seedStr.length; k += 1) {
-                  raw = (raw * 31 + seedStr.charCodeAt(k)) >>> 0;
-                }
-                let accentIdx = raw % 6;
-                if (accentIdx === prevIdx) accentIdx = (accentIdx + 1) % 6;
-                prevIdx = accentIdx;
-                return (
-                  <button
-                    key={s.testId || s.subject}
-                    type="button"
-                    className={`subject-card accent-${accentIdx} ${isPremium ? 'is-premium-test' : ''} ${s.locked ? 'is-locked' : ''}`}
-                    onClick={() => (student ? onStartTest?.(s) : onStartGuest?.(s))}
-                  >
-                    <div className="subject-card-top">
-                      <div className="subject-card-lead">
-                        <span className={`subject-icon c${accentIdx}`}>{['◈', '⌬', '✳', '∑', '✦', '❖'][accentIdx]}</span>
-                        <div className="subject-card-kicker">
-                          {s.olympiad && <span className="subject-olympiad-pill">{s.olympiad}</span>}
-                          {s.subject && <span className="subject-name-chip">{s.subject}</span>}
+          <>
+            <div className="practice-catalog-bar">
+              <div className="practice-catalog-lead">
+                <span className="perf-head-icon tone-teal sm"><NavIcon name="sparkles" size={15} /></span>
+                <strong>Available Tests ({filtered.length})</strong>
+              </div>
+              <span className="practice-catalog-pill">
+                <NavIcon name="mock" size={12} />
+                <span>Class {selectedClass || 5} · {olympiadFilter === 'all' ? 'All Olympiads' : olympiadFilter}</span>
+              </span>
+            </div>
+            <div className="subject-grid" style={{ marginTop: 12 }}>
+              {(() => {
+                let prevIdx = -1;
+                return filtered.map((s, i) => {
+                  const isPremium = s.accessType === 'premium';
+                  const seedStr = `${s.testId || s.subject || ''}-${selectedClass || ''}-${i}`;
+                  let raw = 0;
+                  for (let k = 0; k < seedStr.length; k += 1) {
+                    raw = (raw * 31 + seedStr.charCodeAt(k)) >>> 0;
+                  }
+                  let accentIdx = raw % 6;
+                  if (accentIdx === prevIdx) accentIdx = (accentIdx + 1) % 6;
+                  prevIdx = accentIdx;
+                  return (
+                    <button
+                      key={s.testId || s.subject}
+                      type="button"
+                      className={`subject-card accent-${accentIdx} ${isPremium ? 'is-premium-test' : ''} ${s.locked ? 'is-locked' : ''}`}
+                      onClick={() => (student ? onStartTest?.(s) : onStartGuest?.(s))}
+                    >
+                      <div className="subject-card-top">
+                        <div className="subject-card-lead">
+                          <span className={`subject-icon c${accentIdx}`}>{['◈', '⌬', '✳', '∑', '✦', '❖'][accentIdx]}</span>
+                          <div className="subject-card-kicker">
+                            {s.olympiad && <span className="subject-olympiad-pill">{s.olympiad}</span>}
+                            {s.subject && <span className="subject-name-chip">{s.subject}</span>}
+                          </div>
+                        </div>
+                        <span className={`access-badge ${isPremium ? 'premium' : 'free'}`}>
+                          <NavIcon name={s.locked ? 'lock' : isPremium ? 'plans' : 'check'} size={11} />
+                          <span>{isPremium ? 'PREMIUM' : 'FREE'}</span>
+                        </span>
+                      </div>
+                      <div className="subject-card-body">
+                        <strong className="subject-card-title">{s.testName || s.subject}</strong>
+                        {s.chapter && <p className="subject-card-chapter">{s.chapter}</p>}
+                        <div className="subject-meta-pills">
+                          <span className="subject-meta-pill"><NavIcon name="help" size={11} /><b>{s.count}</b> Qs</span>
+                          <span className="subject-meta-pill"><NavIcon name="mock" size={11} /><b>{s.durationMinutes || 5}</b> min</span>
+                          <span className="subject-meta-pill"><NavIcon name="award" size={11} /><b>{s.totalMarks || s.count}</b> Marks</span>
                         </div>
                       </div>
-                      <span className={`access-badge ${isPremium ? 'premium' : 'free'}`}>
-                        {s.locked ? '🔒 PREMIUM' : isPremium ? '✦ PREMIUM' : 'FREE'}
-                      </span>
-                    </div>
-                    <div className="subject-card-body">
-                      <strong className="subject-card-title">{s.testName || s.subject}</strong>
-                      {s.chapter && <p className="subject-card-chapter">{s.chapter}</p>}
-                      <div className="subject-meta-pills">
-                        <span className="subject-meta-pill"><b>{s.count}</b> Qs</span>
-                        <span className="subject-meta-pill"><b>{s.durationMinutes || 5}</b> min</span>
-                        <span className="subject-meta-pill"><b>{s.totalMarks || s.count}</b> Marks</span>
+                      <div className="subject-card-footer">
+                        <span className="subject-cta-label">
+                          <NavIcon name={s.locked ? 'lock' : 'play'} size={12} />
+                          <span>{student ? (s.locked ? 'Unlock Premium' : 'Start Now') : 'Try / Start'}</span>
+                        </span>
+                        <span className="subject-cta-arrow" aria-hidden="true">→</span>
                       </div>
-                    </div>
-                    <div className="subject-card-footer">
-                      <span className="subject-cta-label">{student ? (s.locked ? 'Unlock Premium' : 'Start Now') : 'Try / Start'}</span>
-                      <span className="subject-cta-arrow" aria-hidden="true">→</span>
-                    </div>
-                  </button>
-                );
-              });
-            })()}
-          </div>
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+          </>
         )}
       </div>
       {footerNode}
@@ -2376,7 +2406,10 @@ export function PerformancePage({
           <h1>{student.name?.split(' ')[0]}&apos;s Class {selectedClass} Performance</h1>
           <p>Review cumulative points, subject accuracy, exam speed, and every saved test attempt.</p>
           <div className="portal-page-actions">
-            <button type="button" className="next-step-cta" onClick={onOpenPractice}>Practice More Tests</button>
+            <button type="button" className="next-step-cta" onClick={onOpenPractice}>
+              <NavIcon name="practice" size={15} />
+              <span>Practice More Tests</span>
+            </button>
           </div>
         </div>
         {children}
@@ -2392,8 +2425,14 @@ export function PerformancePage({
         <h1>See exactly where every mark goes</h1>
         <p>Sign in to save every Olympiad attempt persistently, or take a quick guest test to preview instant Accuracy, Answer Review, and Result PDF reports.</p>
         <div className="portal-page-actions">
-          <button type="button" className="next-step-cta" onClick={onLogin}>Sign In to View Your Stats</button>
-          <button type="button" className="prep-continue-btn" onClick={onOpenGuest}>Take a Free Guest Exam →</button>
+          <button type="button" className="next-step-cta" onClick={onLogin}>
+            <NavIcon name="shield" size={15} />
+            <span>Sign In to View Your Stats</span>
+          </button>
+          <button type="button" className="prep-continue-btn" onClick={onOpenGuest}>
+            <NavIcon name="bolt" size={15} />
+            <span>Take a Free Guest Exam →</span>
+          </button>
         </div>
       </div>
 
@@ -2417,11 +2456,17 @@ export function PerformancePage({
 
       {subjects.length > 0 && (
         <div className="portal-info-strip">
-          <div>
-            <strong>{subjects.length} Active Mock Tests Ready in Class {selectedClass}</strong>
-            <p>Each completed attempt records question-by-question feedback and instant practice drills for missed questions.</p>
+          <div className="portal-info-strip-lead">
+            <span className="mode-icon-circle perf-strip-icon"><NavIcon name="mock" size={20} /></span>
+            <div>
+              <strong>{subjects.length} Active Mock Tests Ready in Class {selectedClass}</strong>
+              <p>Each completed attempt records question-by-question feedback and instant practice drills for missed questions.</p>
+            </div>
           </div>
-          <button type="button" className="prep-continue-btn" onClick={onOpenPractice}>Browse Class {selectedClass} Tests</button>
+          <button type="button" className="prep-continue-btn" onClick={onOpenPractice}>
+            <NavIcon name="practice" size={14} />
+            <span>Browse Class {selectedClass} Tests</span>
+          </button>
         </div>
       )}
       {footerNode}

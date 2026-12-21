@@ -461,6 +461,15 @@ function BreakdownProgressList({ title, items, resetKey }) {
   </div>;
 }
 
+function subjectVisualIcon(subjectName = '') {
+  const s = String(subjectName).toLowerCase();
+  if (s.includes('math')) return 'layers';
+  if (s.includes('science') || s.includes('bio') || s.includes('chem') || s.includes('phys')) return 'sparkles';
+  if (s.includes('english') || s.includes('lang') || s.includes('verbal')) return 'topic';
+  if (s.includes('reason') || s.includes('logic')) return 'bolt';
+  return 'award';
+}
+
 function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance insights' }) {
   const analyticsKey = analytics
     ? `${analytics.overallPercentage ?? ''}-${analytics.totalQuestions ?? ''}-${analytics.marksObtained ?? ''}-${subtitle}`
@@ -497,9 +506,12 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
 
   return <section className="performance-analytics" aria-label="Performance Analysis">
     <div className="analytics-header">
-      <div>
-        <div className="eyebrow">PERFORMANCE ANALYSIS</div>
-        <h2>How you performed</h2>
+      <div className="analytics-header-lead">
+        <span className="perf-head-icon tone-teal"><NavIcon name="performance" size={18} /></span>
+        <div>
+          <div className="eyebrow">PERFORMANCE ANALYSIS</div>
+          <h2>How you performed</h2>
+        </div>
       </div>
       <span className="analytics-subtitle">{subtitle}</span>
     </div>
@@ -528,7 +540,7 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
 
       <div className="analytics-kpi-card">
         <div className="analytics-kpi-top">
-          <span>Accuracy</span>
+          <span className="kpi-label-with-icon"><span className="kpi-mini-icon tone-green"><NavIcon name="check" size={12} /></span> Accuracy</span>
           <strong>{accuracy}%</strong>
         </div>
         <div className="analytics-track" role="progressbar" aria-valuenow={accuracy} aria-valuemin={0} aria-valuemax={100} aria-label="Accuracy percentage">
@@ -539,7 +551,7 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
 
       <div className="analytics-kpi-card">
         <div className="analytics-kpi-top">
-          <span>Correct Answer Rate</span>
+          <span className="kpi-label-with-icon"><span className="kpi-mini-icon tone-blue"><NavIcon name="bolt" size={12} /></span> Correct Answer Rate</span>
           <strong>{correctRate}%</strong>
         </div>
         <div className="analytics-track" role="progressbar" aria-valuenow={correctRate} aria-valuemin={0} aria-valuemax={100} aria-label="Correct answer rate percentage">
@@ -550,11 +562,11 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
 
       <div className="analytics-kpi-card">
         <div className="analytics-kpi-top">
-          <span>Average Time Per Question</span>
+          <span className="kpi-label-with-icon"><span className="kpi-mini-icon tone-orange"><NavIcon name="mock" size={12} /></span> Average Time Per Question</span>
           <strong>{avgTime}</strong>
         </div>
         <div className="analytics-time-meter">
-          <span className="analytics-time-dot" aria-hidden="true">◷</span>
+          <span className="analytics-time-dot" aria-hidden="true"><NavIcon name="mock" size={13} /></span>
           <span>{analytics.avgTimePerQuestionSeconds !== null && analytics.avgTimePerQuestionSeconds !== undefined
             ? `Across ${totalQ} ${totalQ === 1 ? 'question' : 'questions'}`
             : 'Timing data not available'}</span>
@@ -564,7 +576,10 @@ function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance in
 
     {totalQ > 0 && <div className="analytics-distribution-card" ref={distRef}>
       <div className="analytics-distribution-head">
-        <h3>Question Outcome Breakdown</h3>
+        <div className="analytics-dist-title">
+          <span className="perf-head-icon tone-blue sm"><NavIcon name="layers" size={14} /></span>
+          <h3>Question Outcome Breakdown</h3>
+        </div>
         <span>{totalQ} {totalQ === 1 ? 'question' : 'questions'}</span>
       </div>
       <div className="analytics-stacked-bar" role="img" aria-label={`${correct} correct, ${wrong} wrong, ${unattempted} unattempted out of ${totalQ} questions`}>
@@ -803,6 +818,31 @@ function AnswerReviewSection({ review, bookmarkedIds, onToggleBookmark, reviewCo
       </div>
     )}
   </section>;
+}
+
+function ExamTimerBadge({ minutes, seconds, urgent = false }) {
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return (
+    <div
+      className={`timer ${urgent ? 'urgent' : ''}`}
+      role="timer"
+      aria-live="polite"
+      aria-label={`Time left ${mm} minutes ${ss} seconds`}
+    >
+      <span className="timer-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="13" r="8" />
+          <path d="M12 9v4l2.5 1.5" />
+          <path d="M9.5 2h5" />
+        </svg>
+      </span>
+      <span className="timer-body">
+        <span className="timer-label">Time Left</span>
+        <strong className="timer-clock">{mm}:{ss}</strong>
+      </span>
+    </div>
+  );
 }
 
 function ReviewPracticeActions({
@@ -1407,8 +1447,13 @@ function ExamHistorySection({
       onClick={() => setSectionOpen(open => !open)}
     >
       <div className="history-section-title">
-        <div className="eyebrow">EXAM HISTORY</div>
-        <h2>Previous attempts</h2>
+        <div className="history-title-lead">
+          <span className="perf-head-icon tone-purple"><NavIcon name="calendar" size={17} /></span>
+          <div>
+            <div className="eyebrow">EXAM HISTORY</div>
+            <h2>Previous attempts</h2>
+          </div>
+        </div>
       </div>
       <div className="history-header-controls">
         {latestEntry && (
@@ -1436,7 +1481,7 @@ function ExamHistorySection({
       </div>
       <div className="history-filters" aria-label="Filter exam history">
         <label className="history-filter-field">
-          <span>Class</span>
+          <span className="prep-field-label"><NavIcon name="layers" size={12} /> Class</span>
           <span className="select-control">
             <select value={classFilter} onChange={e => { setClassFilter(e.target.value); setSubjectFilter('all'); }}>
               <option value="all">All Classes</option>
@@ -1447,7 +1492,7 @@ function ExamHistorySection({
         </label>
 
         <label className="history-filter-field">
-          <span>Subject</span>
+          <span className="prep-field-label"><NavIcon name="topic" size={12} /> Subject</span>
           <span className="select-control">
             <select value={activeSubjectFilter} onChange={e => setSubjectFilter(e.target.value)}>
               <option value="all">All Subjects</option>
@@ -1458,7 +1503,7 @@ function ExamHistorySection({
         </label>
 
         <label className="history-filter-field">
-          <span>Date</span>
+          <span className="prep-field-label"><NavIcon name="calendar" size={12} /> Date</span>
           <input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} />
         </label>
 
@@ -2312,8 +2357,11 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
           ← Back to Guest Exam
         </button>
         <div className="exam-header">
-          <div><div className="eyebrow">{selectedSubject.toUpperCase()} · CLASS {selectedClass}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
-          <div className={`timer ${remaining <= 60 ? 'urgent' : ''}`}>◷ {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</div>
+          <div className="exam-header-info">
+            <div className="eyebrow">{selectedSubject.toUpperCase()} · CLASS {selectedClass}</div>
+            <h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1>
+          </div>
+          <ExamTimerBadge minutes={minutes} seconds={seconds} urgent={remaining <= 60} />
         </div>
         <div className="progress"><span style={{ width: `${((index + 1) / exam.length) * 100}%` }} /></div>
         <div className="exam-workspace">
@@ -3649,23 +3697,36 @@ function App() {
                   onStartPremiumTest={test => beginExam(test.subject, test.classNumber, test.testId)}
                 />
                 <div className="performance-points-section">
-                  <div className="section-head"><h2>Your points by subject</h2><span>Cumulative points</span></div>
-                  {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map(subjectName => {
+                  <div className="section-head">
+                    <div className="section-head-lead">
+                      <span className="perf-head-icon tone-blue"><NavIcon name="award" size={17} /></span>
+                      <h2>Your points by subject</h2>
+                    </div>
+                    <span>Cumulative points</span>
+                  </div>
+                  {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map((subjectName, idx) => {
                     const score = subjectPoints.find(item => item.subject === subjectName);
                     return <div className="points-card" key={subjectName}>
-                      <span className="points-subject">{subjectName}</span>
+                      <div className="points-card-top">
+                        <span className={`points-card-icon tone-${['blue', 'teal', 'orange', 'purple'][idx % 4]}`}>
+                          <NavIcon name={subjectVisualIcon(subjectName)} size={15} />
+                        </span>
+                        <span className="points-subject">{subjectName}</span>
+                      </div>
                       <strong>{score?.points ?? 0}<small> / {score?.totalPoints ?? 0} pts</small></strong>
-                      <span className="points-attempts">{score?.exams ?? 0} submissions</span>
+                      <span className="points-attempts"><NavIcon name="check" size={11} /> {score?.exams ?? 0} submissions</span>
                     </div>;
                   })}</div>}
                 </div>
                 {dashboardAnalytics && <PerformanceAnalysisSection analytics={dashboardAnalytics} subtitle={`Class ${selectedClass} cumulative performance`} />}
                 {(previousIncorrectCount > 0 || bookmarks.length > 0) && <div className="dashboard-quick-practice">
                   {previousIncorrectCount > 0 && <button type="button" className="action-outline-accent practice-cta-btn" disabled={practiceLoading} onClick={() => handlePracticeIncorrect({ fromDashboard: true })}>
-                    {practiceLoading ? 'Loading practice…' : `Practice Incorrect Questions (${previousIncorrectCount})`}
+                    <NavIcon name="refresh" size={15} />
+                    <span>{practiceLoading ? 'Loading practice…' : `Practice Incorrect Questions (${previousIncorrectCount})`}</span>
                   </button>}
                   <button type="button" className="secondary bookmark-cta-btn" onClick={() => setShowBookmarks(true)}>
-                    ★ Bookmark Questions ({bookmarks.length})
+                    <NavIcon name="bookmark" size={15} />
+                    <span>Bookmark Questions ({bookmarks.length})</span>
                   </button>
                 </div>}
                 <ExamHistorySection
@@ -3797,8 +3858,12 @@ function App() {
       >
         ← {backButtonText}
       </button>
-      <div className="exam-header"><div><div className="eyebrow">{(examName || subject).toUpperCase()}</div><h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1></div>
-        <div className={`timer ${remaining <= 60 ? 'urgent' : ''}`}>◷ {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</div>
+      <div className="exam-header">
+        <div className="exam-header-info">
+          <div className="eyebrow">{(examName || subject).toUpperCase()}</div>
+          <h1>Question {index + 1}<span className="muted"> / {exam.length}</span></h1>
+        </div>
+        <ExamTimerBadge minutes={minutes} seconds={seconds} urgent={remaining <= 60} />
       </div>
       <div className="progress"><span style={{ width: `${((index + 1) / exam.length) * 100}%` }} /></div>
       <div className="exam-workspace">
