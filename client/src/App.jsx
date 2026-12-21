@@ -1476,12 +1476,18 @@ function ExamHistorySection({
         <div className="history-list">
           {filteredItems.map(({ item, attemptNumber, rowKey }) => {
             const isCurrent = Boolean(currentAttemptId && item.attemptId === currentAttemptId);
+            const isLatestAttempt = Boolean(
+              latestEntry && (
+                (item.attemptId && latestEntry.attemptId && item.attemptId === latestEntry.attemptId) ||
+                attemptNumber === history.length
+              )
+            );
             const isExpanded = expandedKeys.has(rowKey);
             const pct = Number(item.percentage ?? 0);
             const tone = performanceTone(pct);
             const isReviewing = Boolean(reviewingAttemptId && reviewingAttemptId === item.attemptId);
             const fullExamTitle = item.examName || `${item.subject} Exam`;
-            return <article className={`history-item${isCurrent ? ' is-current' : ''}${isExpanded ? ' is-expanded' : ' is-collapsed'}`} key={rowKey}>
+            return <article className={`history-item${isCurrent ? ' is-current' : ''}${isLatestAttempt ? ' is-latest' : ''}${isExpanded ? ' is-expanded' : ' is-collapsed'}`} key={rowKey}>
               <button
                 type="button"
                 className="history-item-toggle"
@@ -1492,7 +1498,8 @@ function ExamHistorySection({
                 <div className="history-item-main">
                   <div className="history-item-badges">
                     <span className="history-attempt-badge">Attempt #{attemptNumber}</span>
-                    {isCurrent && <span className="history-current-badge">Latest</span>}
+                    {isLatestAttempt && <span className="history-latest-badge">★ Latest Exam</span>}
+                    {isCurrent && !isLatestAttempt && <span className="history-current-badge">Current</span>}
                     {item.performanceLabel && <span className={`history-perf-pill tone-${tone}`}>{item.performanceLabel}</span>}
                   </div>
                   <h3 title={fullExamTitle}>{fullExamTitle}</h3>
