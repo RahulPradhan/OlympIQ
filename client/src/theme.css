@@ -2072,6 +2072,7 @@ html[data-theme="dark"] .admin-kpi-strip span {
 }
 html[data-theme="dark"] .admin-key-form input,
 html[data-theme="dark"] .admin-side-form input,
+html[data-theme="dark"] .admin-side-form select,
 html[data-theme="dark"] .admin-side-form textarea,
 html[data-theme="dark"] .admin-grant-grid input,
 html[data-theme="dark"] .admin-grant-grid select,

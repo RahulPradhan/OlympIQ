@@ -542,7 +542,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 
 .admin-key-form{display:grid;gap:12px}
 .admin-key-form label{display:grid;gap:6px;font:700 12px Manrope,sans-serif;color:#2d4a59}
-.admin-key-form input,.admin-side-form input,.admin-side-form textarea,.admin-grant-grid input,.admin-grant-grid select,.admin-filter-row input,.admin-filter-row select,.admin-table select{width:100%;padding:9px 11px;border-radius:10px;border:1px solid #c5dce6;background:#fff;color:#142f3f;font:500 13px 'DM Sans',sans-serif}
+.admin-key-form input,.admin-side-form input,.admin-side-form select,.admin-side-form textarea,.admin-grant-grid input,.admin-grant-grid select,.admin-filter-row input,.admin-filter-row select,.admin-table select{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:9px 11px;border-radius:10px;border:1px solid #c5dce6;background:#fff;color:#142f3f;font:500 13px 'DM Sans',sans-serif}
 
 .admin-kpi-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .admin-kpi-strip div{padding:10px 12px;border-radius:12px;border:1px solid #d5e6ee;background:#f6fbfd;display:grid;gap:2px}
@@ -555,19 +555,19 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 
 .notice-banner{padding:10px 14px;border-radius:12px;background:#e8f8f1;border:1px solid #9ddcc0;color:#165e3f;font-size:13px}
 .admin-pane-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(260px,.9fr);gap:16px;align-items:start}
-.admin-pane-stack{display:grid;gap:14px}
-.admin-side-form{padding:16px;border-radius:16px;border:1px solid #d4e6ee;background:#f8fcfe;display:grid;gap:10px}
+.admin-pane-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.admin-side-form{padding:16px;border-radius:16px;border:1px solid #d4e6ee;background:#f8fcfe;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;box-sizing:border-box}
 .admin-side-form h3,.admin-grant-bar h3{margin:0;font:800 15px Manrope,sans-serif}
-.admin-side-form label{display:grid;gap:4px;font:700 12px Manrope,sans-serif;color:#2d4a59}
+.admin-side-form label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;font:700 12px Manrope,sans-serif;color:#2d4a59}
 .admin-side-form label.checkbox-row{display:flex;align-items:center;gap:8px}
 .admin-side-form label.checkbox-row input{width:auto}
-.admin-two-col{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.admin-two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 
 .admin-grant-bar{padding:14px 16px;border-radius:16px;border:1px solid #d4e6ee;background:#f7fbfd;display:grid;gap:10px}
 .admin-grant-grid{display:grid;grid-template-columns:1.3fr 1fr 90px 1.3fr auto;gap:8px;align-items:center}
 .admin-filter-row{display:grid;grid-template-columns:1fr 220px;gap:10px}
 
-.admin-table-wrap{overflow-x:auto;border-radius:14px;border:1px solid #d7e7ee}
+.admin-table-wrap{overflow-x:auto;border-radius:14px;border:1px solid #d7e7ee;min-width:0}
 .admin-table{width:100%;border-collapse:collapse;font-size:12px}
 .admin-table th,.admin-table td{padding:10px 12px;text-align:left;border-bottom:1px solid #e4f0f4;vertical-align:top}
 .admin-table th{background:#f2f9fc;font:700 11px Manrope,sans-serif;text-transform:uppercase;letter-spacing:.04em;color:#476777}
@@ -670,7 +670,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .admin-classes-pills{display:flex;flex-wrap:wrap;gap:5px}
 .mini-class-pill{padding:4px 8px;border-radius:8px;border:1px solid #c5dce6;background:#fff;font:700 11px Manrope,sans-serif;cursor:pointer}
 .mini-class-pill.selected{background:#0f766e;border-color:#0f766e;color:#fff}
-.admin-two-col-forms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.admin-two-col-forms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.admin-two-col-forms>*{min-width:0}
 
 .admin-builder-card{padding:20px;border-radius:20px;border:1px solid #cde2eb;background:#f8fcfe;display:grid;gap:14px}
 .admin-inline-input{display:flex;gap:6px}
@@ -697,10 +698,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 @media(max-width:960px){
   .admin-dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .admin-filters-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .admin-q-editor-layout,.admin-two-col-forms,.admin-form-grid-4,.admin-form-grid-3{grid-template-columns:1fr}
+  .admin-q-editor-layout,.admin-two-col-forms,.admin-form-grid-4,.admin-form-grid-3{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:650px){
-  .admin-dashboard-kpis,.admin-filters-bar,.admin-form-grid-2,.admin-auto-rule-row{grid-template-columns:1fr}
+  .admin-dashboard-kpis,.admin-filters-bar,.admin-form-grid-2,.admin-auto-rule-row{grid-template-columns:minmax(0,1fr)}
 }
 
 /* Quick Class Pills Switcher */
