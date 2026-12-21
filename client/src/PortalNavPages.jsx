@@ -284,6 +284,11 @@ export function PortalTopNav({
   headerHidden = false
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [student?.avatarUrl]);
 
   function pickPage(pageId) {
     setMobileMenuOpen(false);
@@ -351,7 +356,18 @@ export function PortalTopNav({
           </button>
           {student ? (
             <div className="portal-student-cluster">
-              <span className="portal-avatar" title={student.name}>{student.name?.[0]?.toUpperCase() || 'S'}</span>
+              {student.avatarUrl && !avatarFailed ? (
+                <span className="portal-avatar has-photo" title={student.name}>
+                  <img
+                    src={student.avatarUrl}
+                    alt={student.name || 'Student avatar'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                  />
+                </span>
+              ) : (
+                <span className="portal-avatar" title={student.name}>{student.name?.[0]?.toUpperCase() || 'S'}</span>
+              )}
               <button type="button" className="portal-login-cta is-logout" onClick={onLogout}>Logout</button>
             </div>
           ) : (
