@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const QUESTION_TYPES = [
@@ -142,7 +143,7 @@ function QuestionEditorModal({ open, initialQuestion, catalog, onClose, onSave, 
     }
   }
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="modal-card modal-xl" onClick={e => e.stopPropagation()}>
         <div className="modal-head">
@@ -167,6 +168,9 @@ function QuestionEditorModal({ open, initialQuestion, catalog, onClose, onSave, 
                 <select value={form.olympiad} onChange={e => setForm(f => ({ ...f, olympiad: e.target.value }))}>
                   <option value="">General / All</option>
                   {applicableOlympiads.map(o => <option key={o.code} value={o.code}>{o.code} — {o.name}</option>)}
+                  {form.olympiad && !applicableOlympiads.some(o => o.code === form.olympiad) && (
+                    <option value={form.olympiad}>{form.olympiad}</option>
+                  )}
                 </select>
               </label>
               <label>Subject *
@@ -264,7 +268,8 @@ function QuestionEditorModal({ open, initialQuestion, catalog, onClose, onSave, 
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -377,7 +382,7 @@ function BulkImportModal({ open, apiBase, adminHeaders, request, onClose, onImpo
     }
   }
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="modal-card modal-xl" onClick={e => e.stopPropagation()}>
         <div className="modal-head">
@@ -491,7 +496,8 @@ function BulkImportModal({ open, apiBase, adminHeaders, request, onClose, onImpo
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -766,7 +772,7 @@ export function AdminQuestionBankTab({ apiBase, request, adminHeaders, catalog, 
         busy={busy}
       />
 
-      {previewQuestion && (
+      {previewQuestion && createPortal(
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPreviewQuestion(null)}>
           <div className="modal-card modal-wide" onClick={e => e.stopPropagation()}>
             <div className="modal-head">
@@ -778,7 +784,8 @@ export function AdminQuestionBankTab({ apiBase, request, adminHeaders, catalog, 
             </div>
             <QuestionPreviewPanel question={previewQuestion} />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <BulkImportModal

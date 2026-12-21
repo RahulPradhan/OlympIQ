@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AdminQuestionBankTab, AdminCatalogTab, downloadWithAdminAuth } from './AdminCatalogImport.jsx';
 import { formatDateTime, formatShortDate } from './SubscriptionViews.jsx';
 import { PortalFooter } from './PortalNavPages.jsx';
@@ -520,7 +521,7 @@ function MockTestBuilderTab({ request, adminHeaders, catalog, canWrite, onChange
         </div>
       )}
 
-      {previewTest && (
+      {previewTest && createPortal(
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPreviewTest(null)}>
           <div className="modal-card modal-wide" onClick={e => e.stopPropagation()}>
             <div className="modal-head">
@@ -540,7 +541,8 @@ function MockTestBuilderTab({ request, adminHeaders, catalog, canWrite, onChange
             </div>
             <div className="note">{previewTest.instructions}</div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -740,7 +742,7 @@ function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
         </div>
       </div>
 
-      {selectedProfile && (
+      {selectedProfile && createPortal(
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedProfile(null)}>
           <div className="modal-card modal-wide" onClick={e => e.stopPropagation()}>
             <div className="modal-head">
@@ -795,7 +797,8 @@ function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
               </table>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
