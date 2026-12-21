@@ -1545,20 +1545,45 @@ function ConfettiCelebration() {
 }
 
 async function request(path, options = {}) {
-  const token = localStorage.getItem('examly_token');
-  const response = await fetch(`${API}${path}`, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) }
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(data.error || `Request failed (${response.status})`);
-    error.status = response.status;
-    error.code = data.code;
-    error.data = data;
-    throw error;
+  const { timeoutMs = 25000, signal: externalSignal, headers: customHeaders, ...fetchOptions } = options;
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort(externalSignal.reason);
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  return data;
+  const timerId = timeoutMs > 0 ? setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs) : null;
+  const token = localStorage.getItem('examly_token');
+  try {
+    const response = await fetch(`${API}${path}`, {
+      ...fetchOptions,
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(customHeaders || {}) }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || `Request failed (${response.status})`);
+      error.status = response.status;
+      error.code = data.code;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  } catch (err) {
+    if (timedOut) {
+      const timeoutErr = new Error('Server took too long to respond. Please try again.');
+      timeoutErr.code = 'REQUEST_TIMEOUT';
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timerId) clearTimeout(timerId);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+  }
 }
 
 function ThemeToggle({ theme, onToggle }) {
@@ -1947,18 +1972,45 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
   }, [classes, selectedClass]);
 
   useEffect(() => {
-    if (!selectedClass) { setAvailableSubjects([]); setSelectedSubject(''); return; }
-    setLoading(true); setError('');
-    fetch(`${API}/subjects?class=${selectedClass}`)
+    if (!selectedClass) {
+      setAvailableSubjects([]);
+      setSelectedSubject('');
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timerId = setTimeout(() => { timedOut = true; controller.abort(); }, 20000);
+    setLoading(true);
+    setError('');
+    fetch(`${API}/subjects?class=${encodeURIComponent(selectedClass)}`, { signal: controller.signal })
       .then(response => response.json())
       .then(data => {
         if (data.error) throw new Error(data.error);
         setAvailableSubjects(data.subjects || []);
         setSelectedSubject(current => data.subjects?.some(item => (item.testId || item.subject) === current || item.subject === current) ? current : '');
       })
-      .catch(err => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch(err => {
+        if (err?.name === 'AbortError' && !timedOut) return;
+        setError(timedOut ? 'Server took too long to respond. Please select the class again.' : err.message);
+      })
+      .finally(() => {
+        clearTimeout(timerId);
+        if (!controller.signal.aborted || timedOut) setLoading(false);
+      });
+    return () => {
+      clearTimeout(timerId);
+      controller.abort();
+    };
   }, [selectedClass]);
+
+  function handleGuestClassSelect(val) {
+    const next = String(val || '');
+    if (next === selectedClass) return;
+    setSelectedClass(next);
+    setSelectedSubject('');
+    setAvailableSubjects([]);
+  }
 
   async function startExam(targetSelection = selectedSubject, targetClass = selectedClass) {
     if (!targetClass || !targetSelection) return;
@@ -2171,7 +2223,7 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
         <div className="guest-selection">
           <label>Class
             <span className="select-control">
-              <select value={selectedClass} onChange={event => { const val = event.target.value; setSelectedClass(val); setSelectedSubject(''); setAvailableSubjects([]); setLoading(Boolean(val)); }}>
+              <select value={selectedClass} onChange={event => handleGuestClassSelect(event.target.value)}>
                 <option value="">Select class</option>
                 {classes.map(classNumber => <option key={classNumber} value={classNumber}>Class {classNumber}{classCounts[classNumber] ? ` (${classCounts[classNumber]} tests)` : ''}</option>)}
               </select>
@@ -2182,7 +2234,7 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
             items={classes}
             classCounts={classCounts}
             selectedClass={selectedClass}
-            onSelect={val => { setSelectedClass(val); setSelectedSubject(''); setAvailableSubjects([]); setLoading(Boolean(val)); }}
+            onSelect={handleGuestClassSelect}
           />
           <label>Subject
             <span className="select-control">
@@ -2690,6 +2742,8 @@ function App() {
   const deadline = useRef(null);
   const deadlineAlertShown = useRef(false);
   const examStartedAt = useRef(null);
+  const subjectsAbortRef = useRef(null);
+  const subjectsRequestSeqRef = useRef(0);
 
   const remaining = minutes * 60 + seconds;
   const current = exam[index];
@@ -2795,28 +2849,67 @@ function App() {
     setTheme(current => current === 'dark' ? 'light' : 'dark');
   }
 
-  async function loadSubjects() {
-    if (!selectedClass) return;
-    setLoading(true); setError('');
+  async function loadSubjects(targetClass = selectedClass) {
+    if (!targetClass) {
+      setLoading(false);
+      return;
+    }
+    subjectsAbortRef.current?.abort();
+    const controller = new AbortController();
+    subjectsAbortRef.current = controller;
+    const reqId = ++subjectsRequestSeqRef.current;
+    setLoading(true);
+    setError('');
     try {
       const [subjectData, dashboardData] = await Promise.all([
-        request(`/subjects?class=${selectedClass}`),
-        student ? request(`/dashboard?class=${selectedClass}`) : Promise.resolve({ subjects: [] })
+        request(`/subjects?class=${encodeURIComponent(targetClass)}`, { signal: controller.signal, timeoutMs: 20000 }),
+        student ? request(`/dashboard?class=${encodeURIComponent(targetClass)}`, { signal: controller.signal, timeoutMs: 20000 }) : Promise.resolve({ subjects: [] })
       ]);
-      setSubjects(subjectData.subjects);
-      const nextOlympiads = Array.isArray(subjectData.olympiads) ? subjectData.olympiads : [];
+      if (reqId !== subjectsRequestSeqRef.current) return;
+      const nextSubjects = Array.isArray(subjectData?.subjects) ? subjectData.subjects : [];
+      setSubjects(nextSubjects);
+      const nextOlympiads = Array.isArray(subjectData?.olympiads) ? subjectData.olympiads : [];
       setApplicableOlympiads(nextOlympiads);
       setSelectedOlympiadFilter(curr => (curr === 'all' || nextOlympiads.some(o => o.code === curr) ? curr : 'all'));
-      setSubjectPoints(dashboardData.subjects || []);
-      setDashboardAnalytics(dashboardData.analytics || null);
-      setExamHistory(dashboardData.examHistory || []);
-      setPreviousIncorrectCount(Number(dashboardData.previousIncorrectCount || 0));
-      if (dashboardData.subscription !== undefined) setSubscription(dashboardData.subscription);
-      if (Array.isArray(dashboardData.availablePremiumTests)) setAvailablePremiumTests(dashboardData.availablePremiumTests);
-      setSelectedLandingSubject(current => subjectData.subjects.some(item => (item.testId || item.subject) === current || item.subject === current) ? current : '');
+      setSubjectPoints(dashboardData?.subjects || []);
+      setDashboardAnalytics(dashboardData?.analytics || null);
+      setExamHistory(dashboardData?.examHistory || []);
+      setPreviousIncorrectCount(Number(dashboardData?.previousIncorrectCount || 0));
+      if (dashboardData?.subscription !== undefined) setSubscription(dashboardData.subscription);
+      if (Array.isArray(dashboardData?.availablePremiumTests)) setAvailablePremiumTests(dashboardData.availablePremiumTests);
+      setSelectedLandingSubject(current => nextSubjects.some(item => (item.testId || item.subject) === current || item.subject === current) ? current : '');
     }
-    catch (err) { setError(err.message); }
-    finally { setLoading(false); }
+    catch (err) {
+      if (err?.name === 'AbortError' && reqId !== subjectsRequestSeqRef.current) return;
+      if (reqId === subjectsRequestSeqRef.current) {
+        setError(err?.name === 'AbortError' ? 'Loading mock tests timed out. Please try clicking the class again.' : err.message);
+      }
+    }
+    finally {
+      if (reqId === subjectsRequestSeqRef.current) setLoading(false);
+    }
+  }
+
+  function selectDashboardClass(nextValue, { clearSubject = false } = {}) {
+    const normalized = String(nextValue || '');
+    if (!normalized) {
+      subjectsAbortRef.current?.abort();
+      subjectsRequestSeqRef.current += 1;
+      setSelectedClass('');
+      setSelectedLandingSubject('');
+      setSubjects([]);
+      setError('');
+      setLoading(false);
+      return;
+    }
+    if (normalized === selectedClass) {
+      if (!subjects.length && !loading) loadSubjects(normalized);
+      return;
+    }
+    if (clearSubject) setSelectedLandingSubject('');
+    setSubjects([]);
+    setError('');
+    setSelectedClass(normalized);
   }
 
   async function loadClasses() {
@@ -3282,7 +3375,6 @@ function App() {
       : showAuth
         ? <Auth
             onLogin={studentData => {
-              if (selectedClass) setLoading(true);
               setStudent(studentData);
               setShowAuth(false);
               setNavPage('home');
@@ -3317,7 +3409,7 @@ function App() {
           classes={classes}
           classCounts={classCounts}
           selectedClass={selectedClass}
-          onClassChange={value => { setSelectedClass(value); setSelectedLandingSubject(''); setSubjects([]); setLoading(Boolean(value)); }}
+          onClassChange={value => selectDashboardClass(value, { clearSubject: true })}
           subjects={subjects}
           applicableOlympiads={applicableOlympiads}
           selectedSubject={selectedLandingSubject}
@@ -3370,7 +3462,7 @@ function App() {
     classCounts={classCounts}
     selectedClass={selectedClass}
     showEmpty
-    onSelect={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+    onSelect={val => selectDashboardClass(val, { clearSubject: true })}
   />;
   const appFooterNode = <AppFooter
     onNavigate={selectAuthenticatedNav}
@@ -3420,13 +3512,10 @@ function App() {
           <PrepGuidePage
             classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
             selectedClass={selectedClass}
-            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            onClassChange={val => selectDashboardClass(val)}
             onOpenHome={() => setNavPage('home')}
             onOpenMode={(mode, cls) => {
-              if (cls) {
-                setSelectedClass(String(cls));
-                setLoading(true);
-              }
+              if (cls) selectDashboardClass(cls);
               const pageMap = { topic: 'topic-practice', mock: 'mock-test', pyq: 'previous-year' };
               setNavPage(pageMap[mode] || 'practice-hub');
             }}
@@ -3440,7 +3529,7 @@ function App() {
             classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
             classCounts={classCounts}
             selectedClass={selectedClass}
-            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            onClassChange={val => selectDashboardClass(val)}
             subjects={subjects}
             applicableOlympiads={applicableOlympiads}
             loading={loading}
@@ -3464,7 +3553,7 @@ function App() {
             classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
             classCounts={classCounts}
             selectedClass={selectedClass}
-            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            onClassChange={val => selectDashboardClass(val)}
             subjects={subjects}
             loading={loading}
             student={student}
@@ -3482,7 +3571,7 @@ function App() {
             classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
             classCounts={classCounts}
             selectedClass={selectedClass}
-            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            onClassChange={val => selectDashboardClass(val)}
             subjects={subjects}
             loading={loading}
             student={student}
@@ -3499,7 +3588,7 @@ function App() {
             classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
             classCounts={classCounts}
             selectedClass={selectedClass}
-            onClassChange={val => { setSelectedClass(val); setLoading(Boolean(val)); }}
+            onClassChange={val => selectDashboardClass(val)}
             subjects={subjects}
             loading={loading}
             student={student}
@@ -3584,7 +3673,7 @@ function App() {
         classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
         classCounts={classCounts}
         selectedClass={selectedClass}
-        onClassChange={val => { setSelectedClass(val); setSelectedLandingSubject(''); setLoading(Boolean(val)); }}
+        onClassChange={val => selectDashboardClass(val, { clearSubject: true })}
         subjects={subjects}
         selectedSubject={selectedLandingSubject}
         onSubjectChange={setSelectedLandingSubject}
