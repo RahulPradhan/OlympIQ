@@ -3336,27 +3336,75 @@ html[data-theme="dark"] .question-dots button.active {
   color: #425d71;
 }
 
-/* Scroll-to-Top Golden Button */
+/* Scroll-to-Top Flower Button */
 .scroll-top-fab {
   position: fixed;
-  right: 22px;
-  bottom: 22px;
+  right: 20px;
+  bottom: 20px;
   z-index: 35;
-  width: 44px;
-  height: 44px;
+  width: 58px;
+  height: 58px;
+  padding: 0;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, .86);
-  background: linear-gradient(135deg, #e2a22c, #f2be52);
-  color: #14334b;
+  border: 0;
+  background: transparent;
   display: grid;
   place-items: center;
-  box-shadow: 0 10px 24px rgba(19, 55, 83, .26);
   cursor: pointer;
-  transition: transform .15s ease;
+  filter: drop-shadow(0 8px 18px rgba(19, 55, 83, .28));
+  transition: transform .22s cubic-bezier(.22, 1, .36, 1), filter .22s ease;
+}
+
+.scroll-flower-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.flower-petal-shape {
+  fill: url(#scrollFlowerPetalGrad);
+  stroke: #ca8a04;
+  stroke-width: 1.3;
+}
+
+html[data-theme="dark"] .flower-petal-shape {
+  fill: url(#scrollFlowerDarkPetalGrad);
+  stroke: #fde68a;
+}
+
+.flower-petals {
+  transform-origin: 32px 30px;
+  transition: transform .42s cubic-bezier(.22, 1, .36, 1);
+}
+
+.flower-arrow {
+  transition: transform .24s ease;
 }
 
 .scroll-top-fab:hover {
-  transform: translateY(-2px);
+  transform: translateY(-4px) scale(1.06);
+  filter: drop-shadow(0 12px 24px rgba(245, 158, 11, .45));
+}
+
+.scroll-top-fab:hover .flower-petals {
+  transform: rotate(30deg) scale(1.05);
+}
+
+.scroll-top-fab:hover .flower-arrow {
+  transform: translateY(-1.5px);
+}
+
+.scroll-top-fab:active {
+  transform: translateY(-1px) scale(.95);
+}
+
+@media (max-width: 650px) {
+  .scroll-top-fab {
+    right: 14px;
+    bottom: 14px;
+    width: 52px;
+    height: 52px;
+  }
 }
 
 /* Dark Theme overrides for Portal Navigation, Hero & Subpages */

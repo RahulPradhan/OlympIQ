@@ -412,12 +412,66 @@ export function ScrollTopFab() {
   return (
     <button
       type="button"
-      className="scroll-top-fab"
+      className="scroll-top-fab scroll-top-flower"
       onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
       aria-label="Back to top"
       title="Back to top"
     >
-      <NavIcon name="up" size={18} />
+      <svg className="scroll-flower-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <radialGradient id="scrollFlowerPetalGrad" cx="50%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#fffbeb" />
+            <stop offset="55%" stopColor="#fde047" />
+            <stop offset="100%" stopColor="#eab308" />
+          </radialGradient>
+          <radialGradient id="scrollFlowerDarkPetalGrad" cx="50%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#fef9c3" />
+            <stop offset="55%" stopColor="#facc15" />
+            <stop offset="100%" stopColor="#eab308" />
+          </radialGradient>
+          <radialGradient id="scrollFlowerCenterGrad" cx="38%" cy="32%" r="68%">
+            <stop offset="0%" stopColor="#ffedd5" />
+            <stop offset="55%" stopColor="#fb923c" />
+            <stop offset="100%" stopColor="#c2410c" />
+          </radialGradient>
+          <linearGradient id="scrollFlowerLeafGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#6ee79c" />
+            <stop offset="100%" stopColor="#1f9d63" />
+          </linearGradient>
+        </defs>
+
+        {/* Little green leaves under the blossom */}
+        <path d="M30 48C21 48 13 53 12 60C20 61 28 57 31 51Z" fill="url(#scrollFlowerLeafGrad)" stroke="#146c43" strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M34 48C43 48 51 53 52 60C44 61 36 57 33 51Z" fill="url(#scrollFlowerLeafGrad)" stroke="#146c43" strokeWidth="1.3" strokeLinejoin="round" />
+
+        {/* Rotating 6-petal flower crown */}
+        <g className="flower-petals">
+          {[0, 60, 120, 180, 240, 300].map(angle => (
+            <g key={angle} transform={`rotate(${angle} 32 30)`}>
+              <ellipse
+                cx="32"
+                cy="14.5"
+                rx="8.6"
+                ry="12.5"
+                className="flower-petal-shape"
+              />
+              <path d="M32 10.5V20" stroke="rgba(255,255,255,0.68)" strokeWidth="1.5" strokeLinecap="round" />
+            </g>
+          ))}
+        </g>
+
+        {/* Warm amber-orange flower center with Up arrow */}
+        <circle cx="32" cy="30" r="11.5" fill="url(#scrollFlowerCenterGrad)" stroke="#9a3412" strokeWidth="1.5" />
+        <circle cx="32" cy="30" r="9.2" stroke="rgba(255,255,255,0.62)" strokeWidth="1" strokeDasharray="2 2.5" />
+        <path
+          className="flower-arrow"
+          d="M32 35V25M27.8 29.2L32 25L36.2 29.2"
+          stroke="#ffffff"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
     </button>
   );
 }
