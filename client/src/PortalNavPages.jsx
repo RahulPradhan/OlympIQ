@@ -974,7 +974,7 @@ export function AboutPage({ classes = [], onOpenPractice, onOpenPlans, onOpenSof
   ];
 
   return (
-    <section className="portal-subpage">
+    <section className="portal-subpage about-subpage">
       <div className="portal-page-hero about-hero-split">
         <div className="about-hero-copy">
           <div className="portal-page-badge"><NavIcon name="about" size={16} /><span>ABOUT OLYMPIQ</span></div>
@@ -2138,7 +2138,7 @@ export function PracticeHubPage({
   ));
 
   return (
-    <section className="portal-subpage">
+    <section className="portal-subpage practice-hub-page">
       <div className="portal-page-hero">
         <div className="portal-page-badge"><NavIcon name="practice" size={16} /><span>PRACTICE STUDIO · CLASS {selectedClass || 5}</span></div>
         <h1>Practice — Class {selectedClass || 5}</h1>
@@ -2208,44 +2208,54 @@ export function PracticeHubPage({
           <div className="empty" style={{ marginTop: 14 }}>No tests published for this filter yet.</div>
         ) : (
           <div className="subject-grid" style={{ marginTop: 16 }}>
-            {filtered.map((s, i) => {
-              const isPremium = s.accessType === 'premium';
-              const accentIdx = i % 4;
-              return (
-                <button
-                  key={s.testId || s.subject}
-                  type="button"
-                  className={`subject-card accent-${accentIdx} ${isPremium ? 'is-premium-test' : ''} ${s.locked ? 'is-locked' : ''}`}
-                  onClick={() => (student ? onStartTest?.(s) : onStartGuest?.(s))}
-                >
-                  <div className="subject-card-top">
-                    <div className="subject-card-lead">
-                      <span className={`subject-icon c${accentIdx}`}>{['◈', '⌬', '✳', '∑'][accentIdx]}</span>
-                      <div className="subject-card-kicker">
-                        {s.olympiad && <span className="subject-olympiad-pill">{s.olympiad}</span>}
-                        {s.subject && <span className="subject-name-chip">{s.subject}</span>}
+            {(() => {
+              let prevIdx = -1;
+              return filtered.map((s, i) => {
+                const isPremium = s.accessType === 'premium';
+                const seedStr = `${s.testId || s.subject || ''}-${selectedClass || ''}-${i}`;
+                let raw = 0;
+                for (let k = 0; k < seedStr.length; k += 1) {
+                  raw = (raw * 31 + seedStr.charCodeAt(k)) >>> 0;
+                }
+                let accentIdx = raw % 6;
+                if (accentIdx === prevIdx) accentIdx = (accentIdx + 1) % 6;
+                prevIdx = accentIdx;
+                return (
+                  <button
+                    key={s.testId || s.subject}
+                    type="button"
+                    className={`subject-card accent-${accentIdx} ${isPremium ? 'is-premium-test' : ''} ${s.locked ? 'is-locked' : ''}`}
+                    onClick={() => (student ? onStartTest?.(s) : onStartGuest?.(s))}
+                  >
+                    <div className="subject-card-top">
+                      <div className="subject-card-lead">
+                        <span className={`subject-icon c${accentIdx}`}>{['◈', '⌬', '✳', '∑', '✦', '❖'][accentIdx]}</span>
+                        <div className="subject-card-kicker">
+                          {s.olympiad && <span className="subject-olympiad-pill">{s.olympiad}</span>}
+                          {s.subject && <span className="subject-name-chip">{s.subject}</span>}
+                        </div>
+                      </div>
+                      <span className={`access-badge ${isPremium ? 'premium' : 'free'}`}>
+                        {s.locked ? '🔒 PREMIUM' : isPremium ? '✦ PREMIUM' : 'FREE'}
+                      </span>
+                    </div>
+                    <div className="subject-card-body">
+                      <strong className="subject-card-title">{s.testName || s.subject}</strong>
+                      {s.chapter && <p className="subject-card-chapter">{s.chapter}</p>}
+                      <div className="subject-meta-pills">
+                        <span className="subject-meta-pill"><b>{s.count}</b> Qs</span>
+                        <span className="subject-meta-pill"><b>{s.durationMinutes || 5}</b> min</span>
+                        <span className="subject-meta-pill"><b>{s.totalMarks || s.count}</b> Marks</span>
                       </div>
                     </div>
-                    <span className={`access-badge ${isPremium ? 'premium' : 'free'}`}>
-                      {s.locked ? '🔒 PREMIUM' : isPremium ? '✦ PREMIUM' : 'FREE'}
-                    </span>
-                  </div>
-                  <div className="subject-card-body">
-                    <strong className="subject-card-title">{s.testName || s.subject}</strong>
-                    {s.chapter && <p className="subject-card-chapter">{s.chapter}</p>}
-                    <div className="subject-meta-pills">
-                      <span className="subject-meta-pill"><b>{s.count}</b> Qs</span>
-                      <span className="subject-meta-pill"><b>{s.durationMinutes || 5}</b> min</span>
-                      <span className="subject-meta-pill"><b>{s.totalMarks || s.count}</b> Marks</span>
+                    <div className="subject-card-footer">
+                      <span className="subject-cta-label">{student ? (s.locked ? 'Unlock Premium' : 'Start Now') : 'Try / Start'}</span>
+                      <span className="subject-cta-arrow" aria-hidden="true">→</span>
                     </div>
-                  </div>
-                  <div className="subject-card-footer">
-                    <span className="subject-cta-label">{student ? (s.locked ? 'Unlock Premium' : 'Start Now') : 'Try / Start'}</span>
-                    <span className="subject-cta-arrow" aria-hidden="true">→</span>
-                  </div>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              });
+            })()}
           </div>
         )}
       </div>
@@ -2272,8 +2282,8 @@ export function ParentPage({
   ];
 
   return (
-    <section className="portal-subpage">
-      <div className="portal-page-hero">
+    <section className="portal-subpage parent-subpage">
+      <div className="portal-page-hero parent-hero-card">
         <div className="portal-page-badge"><NavIcon name="parent" size={16} /><span>PARENT CORNER</span></div>
         <h1>Clear visibility into your child&apos;s Olympiad growth</h1>
         <p>OlympIQ is designed for young learners: supportive performance feedback, server-verified scoring, zero ads, and no surprise auto-renewals.</p>
@@ -2288,24 +2298,36 @@ export function ParentPage({
       </div>
 
       {student && (
-        <div className="sof-detail-card" style={{ marginBottom: 18 }}>
+        <div className="sof-detail-card parent-snapshot-card">
           <span className="eyebrow">LIVE STUDENT SNAPSHOT · {student.name?.toUpperCase()}</span>
           <h2>Progress Overview</h2>
           <div className="sof-specs-grid">
-            <div className="sof-spec-box"><span>Total Exam Attempts</span><strong>{examHistory.length}</strong></div>
-            <div className="sof-spec-box"><span>Cumulative Accuracy</span><strong>{dashboardAnalytics ? `${dashboardAnalytics.accuracy}%` : 'Take 1 test'}</strong></div>
-            <div className="sof-spec-box"><span>Membership Tier</span><strong>{subscription?.isPremium ? `${subscription.planName || 'Premium'}` : 'Free Plan'}</strong></div>
+            <div className="sof-spec-box parent-kpi-box tone-blue">
+              <span className="parent-kpi-icon"><NavIcon name="mock" size={16} /></span>
+              <span>Total Exam Attempts</span>
+              <strong>{examHistory.length}</strong>
+            </div>
+            <div className="sof-spec-box parent-kpi-box tone-teal">
+              <span className="parent-kpi-icon"><NavIcon name="performance" size={16} /></span>
+              <span>Cumulative Accuracy</span>
+              <strong>{dashboardAnalytics ? `${dashboardAnalytics.accuracy}%` : 'Take 1 test'}</strong>
+            </div>
+            <div className="sof-spec-box parent-kpi-box tone-amber">
+              <span className="parent-kpi-icon"><NavIcon name="plans" size={16} /></span>
+              <span>Membership Tier</span>
+              <strong>{subscription?.isPremium ? `${subscription.planName || 'Premium'}` : 'Free Plan'}</strong>
+            </div>
           </div>
         </div>
       )}
 
       <div className="portal-feature-grid">
-        <article className="portal-feature-card tone-teal">
+        <article className="portal-feature-card parent-feature-card tone-teal">
           <span className="mode-icon-circle"><NavIcon name="shield" size={20} /></span>
           <h3>Safe &amp; Transparent Billing</h3>
           <p>Server-verified payments with manual extension only—never unexpected recurring charges on a child&apos;s account.</p>
         </article>
-        <article className="portal-feature-card tone-blue">
+        <article className="portal-feature-card parent-feature-card tone-purple">
           <span className="mode-icon-circle"><NavIcon name="performance" size={20} /></span>
           <h3>Weekly Parent Habits</h3>
           <ul className="parent-checklist">
@@ -2332,8 +2354,8 @@ export function PerformancePage({
 }) {
   if (student) {
     return (
-      <section className="portal-subpage">
-        <div className="portal-page-hero">
+      <section className="portal-subpage performance-subpage">
+        <div className="portal-page-hero performance-hero-card">
           <div className="portal-page-badge"><NavIcon name="performance" size={16} /><span>PERFORMANCE &amp; ANALYTICS</span></div>
           <h1>{student.name?.split(' ')[0]}&apos;s Class {selectedClass} Performance</h1>
           <p>Review cumulative points, subject accuracy, exam speed, and every saved test attempt.</p>
@@ -2348,8 +2370,8 @@ export function PerformancePage({
   }
 
   return (
-    <section className="portal-subpage">
-      <div className="portal-page-hero">
+    <section className="portal-subpage performance-subpage">
+      <div className="portal-page-hero performance-hero-card">
         <div className="portal-page-badge"><NavIcon name="performance" size={16} /><span>PERFORMANCE ANALYTICS</span></div>
         <h1>See exactly where every mark goes</h1>
         <p>Sign in to save every Olympiad attempt persistently, or take a quick guest test to preview instant Accuracy, Answer Review, and Result PDF reports.</p>
@@ -2360,17 +2382,17 @@ export function PerformancePage({
       </div>
 
       <div className="portal-feature-grid">
-        <article className="portal-feature-card tone-blue">
+        <article className="portal-feature-card performance-feature-card tone-blue">
           <span className="mode-icon-circle"><NavIcon name="performance" size={20} /></span>
           <h3>Accuracy &amp; Speed Tracking</h3>
           <p>Every submitted exam automatically calculates percentage, accuracy rate, attempted vs unattempted counts, and average seconds per question.</p>
         </article>
-        <article className="portal-feature-card tone-orange">
+        <article className="portal-feature-card performance-feature-card tone-orange">
           <span className="mode-icon-circle"><NavIcon name="topic" size={20} /></span>
           <h3>Subject &amp; Chapter Mastery</h3>
           <p>Spot strong subjects and focus chapters right after submission using visual progress bars—never guesswork.</p>
         </article>
-        <article className="portal-feature-card tone-purple">
+        <article className="portal-feature-card performance-feature-card tone-purple">
           <span className="mode-icon-circle"><NavIcon name="pyq" size={20} /></span>
           <h3>Persistent Exam History &amp; PDFs</h3>
           <p>Every test attempt is saved separately so retakes never overwrite past scores, with mobile-ready PDF report exports.</p>

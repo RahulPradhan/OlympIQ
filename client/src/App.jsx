@@ -3622,15 +3622,17 @@ function App() {
                   onOpenHistory={() => setShowPaymentHistory(true)}
                   onStartPremiumTest={test => beginExam(test.subject, test.classNumber, test.testId)}
                 />
-                <div className="section-head"><h2>Your points by subject</h2><span>Cumulative points</span></div>
-                {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map(subjectName => {
-                  const score = subjectPoints.find(item => item.subject === subjectName);
-                  return <div className="points-card" key={subjectName}>
-                    <span className="points-subject">{subjectName}</span>
-                    <strong>{score?.points ?? 0}<small> / {score?.totalPoints ?? 0} pts</small></strong>
-                    <span className="points-attempts">{score?.exams ?? 0} submissions</span>
-                  </div>;
-                })}</div>}
+                <div className="performance-points-section">
+                  <div className="section-head"><h2>Your points by subject</h2><span>Cumulative points</span></div>
+                  {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map(subjectName => {
+                    const score = subjectPoints.find(item => item.subject === subjectName);
+                    return <div className="points-card" key={subjectName}>
+                      <span className="points-subject">{subjectName}</span>
+                      <strong>{score?.points ?? 0}<small> / {score?.totalPoints ?? 0} pts</small></strong>
+                      <span className="points-attempts">{score?.exams ?? 0} submissions</span>
+                    </div>;
+                  })}</div>}
+                </div>
                 {dashboardAnalytics && <PerformanceAnalysisSection analytics={dashboardAnalytics} subtitle={`Class ${selectedClass} cumulative performance`} />}
                 {(previousIncorrectCount > 0 || bookmarks.length > 0) && <div className="dashboard-quick-practice">
                   {previousIncorrectCount > 0 && <button type="button" className="action-outline-accent practice-cta-btn" disabled={practiceLoading} onClick={() => handlePracticeIncorrect({ fromDashboard: true })}>
