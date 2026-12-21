@@ -2463,14 +2463,14 @@ export function PortalFooter({
 
         <div className="portal-footer-col portal-footer-contact">
           <h4>CONTACT &amp; SUPPORT</h4>
-          <div className="portal-footer-contact-row">
+          <a className="portal-footer-contact-row" href="tel:+918017990717" aria-label="Call +91 80179 90717">
             <span className="portal-footer-ico"><NavIcon name="phone" size={14} /></span>
-            <span>+91 XXXXXX XXXXX</span>
-          </div>
-          <div className="portal-footer-contact-row">
+            <span>+91 80179 90717</span>
+          </a>
+          <a className="portal-footer-contact-row" href="mailto:rhl.pradhan@gmail.com" aria-label="Email rhl.pradhan@gmail.com">
             <span className="portal-footer-ico"><NavIcon name="mail" size={14} /></span>
-            <span>Email: To be confirmed</span>
-          </div>
+            <span>Email: rhl.pradhan@gmail.com</span>
+          </a>
           <button type="button" className="portal-footer-pill-note" onClick={() => onNavigate?.('parent')}>
             Parent &amp; Student Friendly · Guided SOF Practice Hub
           </button>
