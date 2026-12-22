@@ -4,4 +4,11 @@ import App from './App.jsx';
 import './style.css';
 import './theme.css';
 import './js/bee-follower.js';
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  });
+}
+
 createRoot(document.getElementById('root')).render(<React.StrictMode><App /></React.StrictMode>);

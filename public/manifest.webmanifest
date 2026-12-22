@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "OlympIQ — SOF Olympiad Practice Portal",
+  "short_name": "OlympIQ",
+  "description": "Guided SOF Olympiad preparation for Classes 1–12 with interactive audio lessons, timed mock tests, and analytics.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4fafd",
+  "theme_color": "#143752",
+  "categories": ["education", "books"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

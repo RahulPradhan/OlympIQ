@@ -276,6 +276,8 @@ export function NavIcon({ name, size = 16, className = '' }) {
       return <svg {...common}><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16" /><path d="M8 16H3v5" /></svg>;
     case 'sparkles':
       return <svg {...common}><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" /></svg>;
+    case 'download':
+      return <svg {...common}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>;
     default:
       return <svg {...common}><circle cx="12" cy="12" r="8" /></svg>;
   }
@@ -297,10 +299,37 @@ export function PortalTopNav({
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [student?.avatarUrl]);
+
+  useEffect(() => {
+    function handleBeforeInstall(e) {
+      e.preventDefault();
+      setInstallPrompt(e);
+    }
+    function handleAppInstalled() {
+      setInstallPrompt(null);
+    }
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  async function triggerInstallApp() {
+    if (!installPrompt) return;
+    setMobileMenuOpen(false);
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice?.outcome === 'accepted') setInstallPrompt(null);
+    } catch {}
+  }
 
   function pickPage(pageId) {
     setMobileMenuOpen(false);
@@ -341,6 +370,12 @@ export function PortalTopNav({
         </nav>
 
         <div className="portal-nav-right">
+          {installPrompt && (
+            <button type="button" className="portal-ghost-pill hide-compact" onClick={triggerInstallApp} title="Install OlympIQ App">
+              <NavIcon name="download" size={14} />
+              <span>Install</span>
+            </button>
+          )}
           {onOpenGuest && !student && (
             <button type="button" className="portal-ghost-pill hide-compact" onClick={() => { setMobileMenuOpen(false); onOpenGuest(); }}>
               <NavIcon name="mock" size={14} />
@@ -427,6 +462,12 @@ export function PortalTopNav({
               >
                 <NavIcon name="plans" size={16} />
                 <span>{subscription?.isPremium ? 'Premium Plan' : 'Plans'}</span>
+              </button>
+            )}
+            {installPrompt && (
+              <button type="button" className="portal-nav-link" onClick={triggerInstallApp}>
+                <NavIcon name="download" size={16} />
+                <span>Install App</span>
               </button>
             )}
           </div>
