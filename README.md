@@ -23,7 +23,7 @@ The first worksheet must have these exact headings:
 - Optional `Chapter` column: add a `Chapter` column to include chapter-wise performance breakdowns in Performance Analysis (when omitted, chapter performance is not shown).
 - Optional subscription/test metadata columns: `Olympiad`, `TestId`, `TestName`, `AccessType` (`free` or `premium`), `Duration` (minutes), and `Published` (`published` or `draft`). Admin overrides in **Admin Subscriptions** take precedence once configured.
 
-- Class: a number from 1 to 12. Starter questions in `server/data/questions.xlsx` are automatically imported into `olympiabee.db` once at initialization; after startup, manage the full Question Bank from **Admin Console → Question Bank**.
+- Class: a number from 1 to 12. Starter questions in `server/data/questions.xlsx` are automatically imported into `olympiq.db` once at initialization; after startup, manage the full Question Bank from **Admin Console → Question Bank**.
 - Answer: A, B, C, or D (or comma-separated letters for `multi_mcq`).
 - Marks & Negative Marks: Marks defaults to `1`; Negative Marks defaults to `0`.
 - Full Bulk Import Template Columns (`Admin Console → Question Bank → Bulk Import → Download Sample Excel Template`):
@@ -50,10 +50,10 @@ TWILIO_FROM_NUMBER=+1...
 Registration details and successful login events are also recorded in `server/data/accounts.xlsx`, in the `Registrations` and `LoginHistory` sheets. The workbook contains student ID, name, email, and timestamps; passwords and password hashes are never exported. Existing accounts are added when the server starts, but their registration timestamp is left blank if it was not previously recorded.
 
 ## Render file persistence
-Render's default service filesystem is ephemeral, so changes to `olympiabee.db`, `accounts.xlsx`, `users.json`, `results.xlsx`, `attempt-reviews.json`, `bookmarks.json`, and `performance-config.json` can disappear after a restart or redeploy. To keep them, attach a Persistent Disk to the web service with mount path `/var/data` and set the service environment variable `DATA_DIR=/var/data`. On first startup, files that are missing on the disk are copied from `server/data`; after that, the disk files are used and are not overwritten. The workbook filename must be `accounts.xlsx` (not `accounts.xlsz`).
+Render's default service filesystem is ephemeral, so changes to `olympiq.db`, `accounts.xlsx`, `users.json`, `results.xlsx`, `attempt-reviews.json`, `bookmarks.json`, and `performance-config.json` can disappear after a restart or redeploy. To keep them, attach a Persistent Disk to the web service with mount path `/var/data` and set the service environment variable `DATA_DIR=/var/data`. On first startup, files that are missing on the disk are copied from `server/data`; after that, the disk files are used and are not overwritten. The workbook filename must be `accounts.xlsx` (not `accounts.xlsz`).
 
 ## Subscriptions, Razorpay Payments & Admin Control
-OlympIQ uses an embedded relational SQLite database (`olympiabee.db`, powered by Node's built-in `node:sqlite`) stored under `DATA_DIR` with foreign keys, constraints, and migration tracking (`schema_migrations`) for:
+OlympIQ uses an embedded relational SQLite database (`olympiq.db`, powered by Node's built-in `node:sqlite`) stored under `DATA_DIR` with foreign keys, constraints, and migration tracking (`schema_migrations`) for:
 - `users`, `subscription_plans`, `user_subscriptions`, `payments`, `webhook_events`, `test_access`, and `subscription_audit_logs`.
 
 ### Required Environment Variables

@@ -14,6 +14,7 @@ import {
   fetchRazorpayPayment
 } from './razorpayClient.js';
 import { createAdminStore } from './adminDb.js';
+import { createTursoSync } from './tursoSync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 for (const envPath of [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')]) {
@@ -77,16 +78,64 @@ app.use(express.json({
   }
 }));
 
+const adminSessions = new Map();
+const sessions = new Map();
+const tursoSync = createTursoSync({
+  dataDir: DATA,
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN
+});
+await tursoSync.hydrateAll({
+  studentSessionsMap: sessions,
+  adminSessionsMap: adminSessions
+});
+
+function attachSessionSync(map, kind) {
+  const rawSet = map.set.bind(map);
+  const rawDelete = map.delete.bind(map);
+  map.set = function wrappedSet(key, value) {
+    const out = rawSet(key, value);
+    tursoSync.markSessionsDirty(kind);
+    return out;
+  };
+  map.delete = function wrappedDelete(key) {
+    const had = rawDelete(key);
+    if (had) tursoSync.markSessionsDirty(kind);
+    return had;
+  };
+}
+attachSessionSync(sessions, 'student');
+attachSessionSync(adminSessions, 'admin');
+
+app.use('/api', (req, res, next) => {
+  if (tursoSync.enabled) {
+    res.on('finish', () => {
+      if (tursoSync.hasDirty()) {
+        tursoSync.flush().catch(err => console.error('[turso] Background flush failed:', err?.message || err));
+      }
+    });
+  }
+  next();
+});
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    persistence: tursoSync.enabled ? 'turso' : 'local',
+    turso: tursoSync.getStatus()
+  });
+});
+
 if (!fs.existsSync(USERS_FILE)) fs.writeFileSync(USERS_FILE, '[]');
 if (!fs.existsSync(BOOKMARKS_FILE)) fs.writeFileSync(BOOKMARKS_FILE, '{}');
 if (!fs.existsSync(ATTEMPT_REVIEWS_FILE)) fs.writeFileSync(ATTEMPT_REVIEWS_FILE, '{}');
 const subscriptionStore = createSubscriptionStore(DATA);
+tursoSync.attachDb(subscriptionStore.db);
+subscriptionStore.setMutationListener(() => tursoSync.markFileDirty('olympiq.db'));
 try {
   subscriptionStore.syncUsersFromList(JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')));
 } catch {}
 const adminStore = createAdminStore(subscriptionStore);
-const adminSessions = new Map();
-const sessions = new Map();
 const otpSessions = new Map();
 const issuedAttempts = new Map();
 
@@ -232,7 +281,10 @@ function hasStudentSubmittedQuestion(studentId, question) {
 }
 
 function readUsers() { return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')); }
-function writeUsers(users) { fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2)); }
+function writeUsers(users) {
+  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+  tursoSync.markFileDirty('users.json');
+}
 function readJsonObjectFile(filePath) {
   try {
     if (!fs.existsSync(filePath)) return {};
@@ -244,6 +296,7 @@ function readJsonObjectFile(filePath) {
 }
 function writeJsonObjectFile(filePath, map) {
   fs.writeFileSync(filePath, JSON.stringify(map, null, 2));
+  tursoSync.markFileDirty(path.basename(filePath));
 }
 function saveAttemptSnapshot(studentId, result, review) {
   const map = readJsonObjectFile(ATTEMPT_REVIEWS_FILE);
@@ -333,6 +386,7 @@ function appendAccountRecord(sheetName, record) {
     origin:-1
   });
   XLSX.writeFile(workbook, ACCOUNTS_FILE);
+  tursoSync.markFileDirty('accounts.xlsx');
 }
 function localizeExistingAccountTimestamps(worksheet, timestampHeader) {
   const rows = XLSX.utils.sheet_to_json(worksheet, { header:1, defval:'' });
@@ -389,7 +443,10 @@ function initializeAccountsWorkbook() {
     registeredIds.add(student.id);
     changed = true;
   });
-  if (changed) XLSX.writeFile(workbook, ACCOUNTS_FILE);
+  if (changed) {
+    XLSX.writeFile(workbook, ACCOUNTS_FILE);
+    tursoSync.markFileDirty('accounts.xlsx');
+  }
 }
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -583,6 +640,7 @@ function readPerformanceConfig() {
   if (!fs.existsSync(PERFORMANCE_CONFIG_FILE)) {
     const defaults = cloneDefaultPerformanceConfig();
     fs.writeFileSync(PERFORMANCE_CONFIG_FILE, JSON.stringify(defaults, null, 2));
+    tursoSync.markFileDirty('performance-config.json');
     return defaults;
   }
   try {
@@ -594,6 +652,7 @@ function readPerformanceConfig() {
 function writePerformanceConfig(raw) {
   const normalized = normalizePerformanceConfig(raw, true);
   fs.writeFileSync(PERFORMANCE_CONFIG_FILE, JSON.stringify(normalized, null, 2));
+  tursoSync.markFileDirty('performance-config.json');
   return normalized;
 }
 function performanceFor(percentage, config = readPerformanceConfig()) {
@@ -814,6 +873,7 @@ function appendResult(row) {
   for (let attempt = 1; attempt <= 10; attempt++) {
     try {
       XLSX.writeFile(wb, RESULTS_FILE);
+      tursoSync.markFileDirty('results.xlsx');
       return;
     } catch(e) {
       lastError = e;
@@ -825,6 +885,13 @@ function appendResult(row) {
 }
 
 initializeAccountsWorkbook();
+await tursoSync.seedMissingFiles({
+  studentSessionsMap: sessions,
+  adminSessionsMap: adminSessions
+});
+if (tursoSync.enabled && tursoSync.hasDirty()) {
+  await tursoSync.flush();
+}
 
 app.post('/api/auth/register', (req,res) => {
   const { name, email, password, mobile } = req.body || {};
@@ -3009,4 +3076,17 @@ app.post('/api/admin/subscriptions/:subscriptionId/revoke', requireAdminStrict, 
   }
 });
 
-app.listen(PORT, () => console.log(`Examly API running at http://localhost:${PORT}`));
+const server = app.listen(PORT, () => console.log(`Examly API running at http://localhost:${PORT}`));
+
+async function handleShutdown(signal) {
+  console.log(`[server] Received ${signal}, flushing pending Turso sync...`);
+  try {
+    await tursoSync.flush();
+  } catch (err) {
+    console.error('[turso] Shutdown flush failed:', err?.message || err);
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+process.on('SIGINT', () => handleShutdown('SIGINT'));

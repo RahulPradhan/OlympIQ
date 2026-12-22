@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -65,8 +66,75 @@ function safeParseJson(value, fallback) {
 }
 
 export function createSubscriptionStore(dataDir) {
-  const dbPath = path.join(dataDir, 'olympiabee.db');
+  const dbPath = path.join(dataDir, 'olympiq.db');
+  const legacyDbPath = path.join(dataDir, 'olympiabee.db');
+  if (!fs.existsSync(dbPath) && fs.existsSync(legacyDbPath)) {
+    try {
+      const legacyDb = new DatabaseSync(legacyDbPath);
+      legacyDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      legacyDb.close();
+    } catch {}
+    fs.copyFileSync(legacyDbPath, dbPath);
+  }
   const db = new DatabaseSync(dbPath);
+  let onMutation = null;
+  let txDepth = 0;
+  let txDirty = false;
+  const rawExec = db.exec.bind(db);
+  const rawPrepare = db.prepare.bind(db);
+
+  function notifyMutation(sql = '') {
+    if (!onMutation) return;
+    if (/^\s*(VACUUM\s+INTO|PRAGMA\s+wal_checkpoint)\b/i.test(sql)) return;
+    if (txDepth > 0) {
+      txDirty = true;
+      return;
+    }
+    try { onMutation(); } catch {}
+  }
+
+  db.exec = function wrappedExec(sql) {
+    const text = String(sql || '');
+    const isBegin = /^\s*BEGIN\b/i.test(text);
+    const isCommit = /^\s*(COMMIT|END)\b/i.test(text);
+    const isRollback = /^\s*ROLLBACK\b/i.test(text);
+    if (isBegin) txDepth += 1;
+    const res = rawExec(sql);
+    if (isCommit) {
+      const wasDirty = txDirty;
+      txDepth = Math.max(0, txDepth - 1);
+      if (txDepth === 0) {
+        txDirty = false;
+        if (wasDirty && onMutation) {
+          try { onMutation(); } catch {}
+        }
+      }
+    } else if (isRollback) {
+      txDepth = Math.max(0, txDepth - 1);
+      if (txDepth === 0) txDirty = false;
+    } else if (/\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|VACUUM)\b/i.test(text)) {
+      notifyMutation(text);
+    }
+    return res;
+  };
+
+  db.prepare = function wrappedPrepare(sql) {
+    const stmt = rawPrepare(sql);
+    if (!/\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i.test(String(sql || ''))) {
+      return stmt;
+    }
+    const rawRun = stmt.run.bind(stmt);
+    stmt.run = function wrappedRun(...args) {
+      const res = rawRun(...args);
+      notifyMutation(sql);
+      return res;
+    };
+    return stmt;
+  };
+
+  function setMutationListener(fn) {
+    onMutation = typeof fn === 'function' ? fn : null;
+  }
 
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA journal_mode = WAL;');
@@ -1197,6 +1265,7 @@ export function createSubscriptionStore(dataDir) {
     listAdminUsers,
     listAdminPayments,
     listAuditLogs,
-    logAudit
+    logAudit,
+    setMutationListener
   };
 }
