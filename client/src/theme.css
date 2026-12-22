@@ -7752,12 +7752,19 @@ html[data-theme="dark"] .benefit-card.tone-purple .benefit-icon {
 }
 
 .practice-catalog-lead,
-.section-head-lead,
 .analytics-header-lead,
 .analytics-dist-title,
 .history-title-lead,
 .portal-info-strip-lead {
   display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.section-head-lead {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -7876,7 +7883,481 @@ html[data-theme="dark"] .kpi-mini-icon.tone-orange { background: rgba(249, 115, 
 html[data-theme="dark"] .kpi-mini-icon.tone-green { background: rgba(16, 185, 129, .22); color: #6ee7b7; }
 html[data-theme="dark"] .perf-strip-icon { color: #93c5fd; }
 
+/* Class Badge & Cross-Class Quick Switch Hint (Performance Page) */
+.points-class-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, .12);
+  border: 1px solid rgba(59, 130, 246, .26);
+  color: #1d4ed8;
+  font: 800 11px/1.1 Manrope, sans-serif;
+  letter-spacing: .03em;
+}
+
+html[data-theme="dark"] .points-class-badge {
+  background: rgba(59, 130, 246, .22);
+  border-color: rgba(96, 165, 250, .34);
+  color: #93c5fd;
+}
+
+.cross-class-hint-banner {
+  margin-bottom: 14px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(255, 249, 238, .88), rgba(254, 240, 214, .72));
+  border: 1px solid rgba(245, 158, 11, .3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.cross-class-hint-copy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #5c3f14;
+  min-width: 0;
+}
+
+.cross-class-hint-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cross-class-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 119, 6, .34);
+  background: rgba(255, 255, 255, .92);
+  color: #b45309;
+  font: 800 12px/1.2 Manrope, sans-serif;
+  cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+
+.cross-class-jump-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(217, 119, 6, .16);
+}
+
+html[data-theme="dark"] .cross-class-hint-banner {
+  background: linear-gradient(145deg, rgba(64, 42, 18, .62), rgba(44, 30, 16, .7));
+  border-color: rgba(251, 191, 36, .3);
+}
+
+html[data-theme="dark"] .cross-class-hint-copy {
+  color: #fde68a;
+}
+
+html[data-theme="dark"] .cross-class-jump-btn {
+  background: rgba(15, 34, 48, .88);
+  border-color: rgba(251, 191, 36, .38);
+  color: #fcd34d;
+}
+
+/* Practice Surprise Button */
+.practice-catalog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.practice-surprise-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, .35);
+  background: linear-gradient(135deg, #fff8eb, #fde6bc);
+  color: #9a5108;
+  font: 800 11.5px/1.2 Manrope, sans-serif;
+  cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+
+.practice-surprise-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(245, 158, 11, .2);
+}
+
+html[data-theme="dark"] .practice-surprise-btn {
+  background: linear-gradient(135deg, rgba(84, 52, 18, .82), rgba(62, 36, 14, .88));
+  border-color: rgba(251, 191, 36, .36);
+  color: #fde68a;
+}
+
+/* Interactive 1-Minute Brain Teaser Card (Home Page) */
+.brain-teaser-card {
+  margin-top: 22px;
+  padding: 22px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(255, 250, 240, .86), rgba(240, 249, 255, .82));
+  border: 1px solid rgba(245, 158, 11, .26);
+  box-shadow: 0 14px 34px rgba(20, 55, 82, .08);
+  display: grid;
+  gap: 14px;
+}
+
+.brain-teaser-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.brain-teaser-lead {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.brain-teaser-eyebrow {
+  display: block;
+  font: 800 10.5px/1.1 Manrope, sans-serif;
+  letter-spacing: .09em;
+  color: #b45309;
+  margin-bottom: 3px;
+}
+
+.brain-teaser-lead h3 {
+  margin: 0;
+  font: 800 18px/1.2 Manrope, sans-serif;
+  color: #14334b;
+}
+
+.brain-teaser-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.brain-teaser-tag,
+.brain-streak-pill,
+.brain-sound-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font: 700 11.5px/1.2 Manrope, sans-serif;
+}
+
+.brain-teaser-tag {
+  background: rgba(59, 130, 246, .12);
+  color: #1d4ed8;
+}
+
+.brain-streak-pill {
+  background: rgba(16, 185, 129, .15);
+  color: #047857;
+}
+
+.brain-sound-btn {
+  border: 1px solid rgba(20, 55, 82, .16);
+  background: rgba(255, 255, 255, .86);
+  color: #29495e;
+  cursor: pointer;
+}
+
+.brain-teaser-q {
+  margin: 0;
+  font: 700 15.5px/1.45 Manrope, sans-serif;
+  color: #14334b;
+}
+
+.brain-teaser-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.brain-opt-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(20, 55, 82, .14);
+  background: rgba(255, 255, 255, .92);
+  color: #14334b;
+  font: 700 13.5px/1.3 Manrope, sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .14s ease, border-color .14s ease, background .14s ease;
+}
+
+.brain-opt-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #14b8a6;
+}
+
+.brain-opt-letter {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(20, 55, 82, .08);
+  display: grid;
+  place-items: center;
+  font: 800 12px/1 Manrope, sans-serif;
+  flex-shrink: 0;
+}
+
+.brain-opt-btn.is-right {
+  background: rgba(16, 185, 129, .16);
+  border-color: #10b981;
+  color: #065f46;
+}
+
+.brain-opt-btn.is-right .brain-opt-letter {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.brain-opt-btn.is-wrong {
+  background: rgba(239, 68, 68, .12);
+  border-color: #ef4444;
+  color: #991b1b;
+}
+
+.brain-opt-btn.is-wrong .brain-opt-letter {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.brain-teaser-feedback {
+  padding: 12px 15px;
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.brain-teaser-feedback.is-right {
+  background: rgba(16, 185, 129, .12);
+  border: 1px solid rgba(16, 185, 129, .28);
+  color: #065f46;
+}
+
+.brain-teaser-feedback.is-wrong {
+  background: rgba(245, 158, 11, .14);
+  border: 1px solid rgba(245, 158, 11, .28);
+  color: #7c2d12;
+}
+
+.brain-teaser-feedback strong {
+  display: block;
+  font: 800 13.5px/1.25 Manrope, sans-serif;
+}
+
+.brain-teaser-feedback p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+html[data-theme="dark"] .brain-teaser-card {
+  background: linear-gradient(145deg, rgba(44, 34, 22, .62), rgba(16, 39, 58, .7));
+  border-color: rgba(251, 191, 36, .24);
+}
+html[data-theme="dark"] .brain-teaser-eyebrow { color: #fcd34d; }
+html[data-theme="dark"] .brain-teaser-lead h3,
+html[data-theme="dark"] .brain-teaser-q { color: #f0f9ff; }
+html[data-theme="dark"] .brain-teaser-tag { background: rgba(59, 130, 246, .22); color: #93c5fd; }
+html[data-theme="dark"] .brain-streak-pill { background: rgba(16, 185, 129, .22); color: #6ee7b7; }
+html[data-theme="dark"] .brain-sound-btn { background: rgba(15, 34, 48, .86); border-color: rgba(116, 217, 232, .24); color: #d6eef8; }
+html[data-theme="dark"] .brain-opt-btn { background: rgba(13, 30, 44, .82); border-color: rgba(116, 217, 232, .22); color: #e2f3fb; }
+html[data-theme="dark"] .brain-opt-letter { background: rgba(116, 217, 232, .16); color: #bae6fd; }
+html[data-theme="dark"] .brain-opt-btn.is-right { background: rgba(16, 185, 129, .22); color: #a7f3d0; }
+html[data-theme="dark"] .brain-opt-btn.is-wrong { background: rgba(239, 68, 68, .22); color: #fecaca; }
+html[data-theme="dark"] .brain-teaser-feedback.is-right { background: rgba(16, 185, 129, .18); color: #a7f3d0; }
+html[data-theme="dark"] .brain-teaser-feedback.is-wrong { background: rgba(245, 158, 11, .18); color: #fde68a; }
+
+/* OlympIQ Trophy Room & Achievement Badges (Performance Page) */
+.trophy-room-card {
+  margin-top: 18px;
+  padding: 20px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(246, 250, 255, .82), rgba(255, 249, 238, .76));
+  border: 1px solid rgba(96, 165, 250, .24);
+  box-shadow: 0 12px 28px rgba(20, 55, 82, .06);
+  display: grid;
+  gap: 16px;
+}
+
+.trophy-room-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.trophy-room-head h2 {
+  margin: 2px 0 0;
+  font: 800 18px/1.2 Manrope, sans-serif;
+  color: #14334b;
+}
+
+.trophy-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trophy-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font: 800 12px/1.1 Manrope, sans-serif;
+}
+
+.trophy-stat-pill.tone-gold { background: rgba(245, 158, 11, .15); color: #b45309; }
+.trophy-stat-pill.tone-blue { background: rgba(59, 130, 246, .14); color: #1d4ed8; }
+
+.trophy-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.trophy-badge-card {
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(20, 55, 82, .1);
+  background: rgba(255, 255, 255, .88);
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+
+.trophy-badge-card.is-unlocked:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(20, 55, 82, .1);
+}
+
+.trophy-badge-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+}
+
+.trophy-badge-card.is-unlocked.tone-blue { background: linear-gradient(155deg, rgba(244, 249, 255, .94), rgba(224, 238, 254, .78)); border-color: rgba(96, 152, 236, .28); }
+.trophy-badge-card.is-unlocked.tone-blue .trophy-badge-icon { background: rgba(59, 130, 246, .16); color: #2563eb; }
+.trophy-badge-card.is-unlocked.tone-teal { background: linear-gradient(155deg, rgba(242, 252, 249, .94), rgba(214, 246, 236, .78)); border-color: rgba(52, 182, 140, .28); }
+.trophy-badge-card.is-unlocked.tone-teal .trophy-badge-icon { background: rgba(20, 184, 166, .16); color: #0f766e; }
+.trophy-badge-card.is-unlocked.tone-orange { background: linear-gradient(155deg, rgba(255, 250, 242, .94), rgba(254, 232, 206, .78)); border-color: rgba(245, 158, 11, .3); }
+.trophy-badge-card.is-unlocked.tone-orange .trophy-badge-icon { background: rgba(249, 115, 22, .16); color: #ea580c; }
+.trophy-badge-card.is-unlocked.tone-purple { background: linear-gradient(155deg, rgba(248, 245, 255, .94), rgba(232, 224, 254, .78)); border-color: rgba(148, 112, 236, .28); }
+.trophy-badge-card.is-unlocked.tone-purple .trophy-badge-icon { background: rgba(139, 92, 246, .16); color: #6d28d9; }
+
+.trophy-badge-card.is-locked {
+  opacity: .72;
+  background: rgba(248, 251, 253, .65);
+}
+
+.trophy-badge-card.is-locked .trophy-badge-icon {
+  background: rgba(148, 163, 184, .16);
+  color: #64748b;
+}
+
+.trophy-badge-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trophy-badge-body strong {
+  font: 800 13.5px/1.2 Manrope, sans-serif;
+  color: #14334b;
+}
+
+.trophy-badge-body p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #4f687a;
+}
+
+.trophy-badge-status {
+  display: inline-block;
+  width: max-content;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 55, 82, .08);
+  color: #3b596d;
+  font: 700 10.5px/1.2 Manrope, sans-serif;
+}
+
+.trophy-badge-card.is-unlocked .trophy-badge-status {
+  background: rgba(16, 185, 129, .16);
+  color: #047857;
+}
+
+html[data-theme="dark"] .trophy-room-card {
+  background: linear-gradient(145deg, rgba(16, 40, 62, .64), rgba(38, 30, 22, .62));
+  border-color: rgba(116, 217, 232, .22);
+}
+html[data-theme="dark"] .trophy-room-head h2,
+html[data-theme="dark"] .trophy-badge-body strong { color: #eef8fc; }
+html[data-theme="dark"] .trophy-stat-pill.tone-gold { background: rgba(245, 158, 11, .2); color: #fcd34d; }
+html[data-theme="dark"] .trophy-stat-pill.tone-blue { background: rgba(59, 130, 246, .2); color: #93c5fd; }
+html[data-theme="dark"] .trophy-badge-card.is-locked { background: rgba(12, 27, 40, .55); border-color: rgba(116, 217, 232, .14); }
+html[data-theme="dark"] .trophy-badge-card.is-locked .trophy-badge-icon { background: rgba(148, 163, 184, .18); color: #94a3b8; }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-blue { background: linear-gradient(155deg, rgba(22, 46, 78, .64), rgba(16, 36, 62, .72)); border-color: rgba(96, 165, 250, .28); }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-blue .trophy-badge-icon { background: rgba(59, 130, 246, .22); color: #93c5fd; }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-teal { background: linear-gradient(155deg, rgba(14, 54, 48, .64), rgba(11, 42, 38, .72)); border-color: rgba(52, 211, 153, .28); }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-teal .trophy-badge-icon { background: rgba(20, 184, 166, .22); color: #5eead4; }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-orange { background: linear-gradient(155deg, rgba(64, 38, 22, .64), rgba(48, 28, 16, .72)); border-color: rgba(251, 146, 60, .28); }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-orange .trophy-badge-icon { background: rgba(249, 115, 22, .22); color: #fdba74; }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-purple { background: linear-gradient(155deg, rgba(42, 30, 72, .64), rgba(32, 22, 56, .72)); border-color: rgba(167, 139, 250, .28); }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked.tone-purple .trophy-badge-icon { background: rgba(139, 92, 246, .22); color: #d8b4fe; }
+html[data-theme="dark"] .trophy-badge-body p { color: #a9c4d1; }
+html[data-theme="dark"] .trophy-badge-status { background: rgba(148, 163, 184, .18); color: #cbd5e1; }
+html[data-theme="dark"] .trophy-badge-card.is-unlocked .trophy-badge-status { background: rgba(16, 185, 129, .22); color: #6ee7b7; }
+
+@media (max-width: 920px) {
+  .trophy-badges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 680px) {
+  .brain-teaser-card {
+    padding: 16px;
+  }
+
+  .brain-teaser-options,
+  .trophy-badges-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trophy-room-card {
+    padding: 16px 14px;
+  }
+
   .prepare-mode-card {
     padding: 15px 16px;
   }

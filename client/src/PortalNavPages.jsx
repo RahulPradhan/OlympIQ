@@ -710,6 +710,9 @@ export function PortalHomeHero({
         </div>
       </div>
 
+      {/* Interactive Daily Brain Teaser */}
+      <DailyBrainTeaserCard classNumber={clsNum} />
+
       {/* Band 3: Class X Exam at a Glance */}
       <div className="home-glance-section">
         <div className="home-glance-head">
@@ -749,6 +752,220 @@ export function PortalHomeHero({
       </div>
       {footerNode}
     </section>
+  );
+}
+
+const DAILY_BRAIN_TEASERS = {
+  junior: [
+    {
+      tag: 'Number Pattern',
+      q: 'What comes next in this pattern: 4, 8, 12, 16, ___?',
+      options: ['18', '20', '22', '24'],
+      answer: 1,
+      explain: 'Each step adds 4! 16 + 4 = 20.'
+    },
+    {
+      tag: 'Clock Riddle',
+      q: 'If a clock shows 3:30 right now, what time will it be 45 minutes later?',
+      options: ['4:05', '4:15', '4:25', '3:75'],
+      answer: 1,
+      explain: '30 minutes takes us to 4:00, plus 15 more minutes makes 4:15!'
+    },
+    {
+      tag: 'Farm Math',
+      q: 'Riya counts 3 hens and 2 cows in a farmyard. How many legs do they have altogether?',
+      options: ['10', '12', '14', '16'],
+      answer: 2,
+      explain: '3 hens × 2 legs = 6, plus 2 cows × 4 legs = 8. Together: 6 + 8 = 14 legs!'
+    },
+    {
+      tag: 'Science Spark',
+      q: 'Which part of a green plant acts like its kitchen to make food using sunlight?',
+      options: ['Root', 'Stem', 'Leaf', 'Seed'],
+      answer: 2,
+      explain: 'Green leaves contain chlorophyll and make food through photosynthesis!'
+    }
+  ],
+  middle: [
+    {
+      tag: 'Logic Series',
+      q: 'Find the missing number in the sequence: 3, 6, 12, 24, ___?',
+      options: ['36', '42', '48', '54'],
+      answer: 2,
+      explain: 'Every number doubles the previous one: 24 × 2 = 48!'
+    },
+    {
+      tag: 'Geometry Dash',
+      q: 'A square garden has a perimeter of 36 cm. What is its area?',
+      options: ['36 sq cm', '72 sq cm', '81 sq cm', '144 sq cm'],
+      answer: 2,
+      explain: 'Side = 36 ÷ 4 = 9 cm. So Area = 9 × 9 = 81 sq cm!'
+    },
+    {
+      tag: 'Speed Puzzle',
+      q: 'A train travels 180 km in 3 hours at a constant speed. How far does it go in 5 hours?',
+      options: ['240 km', '280 km', '300 km', '360 km'],
+      answer: 2,
+      explain: 'Speed = 180 ÷ 3 = 60 km/h. In 5 hours: 60 × 5 = 300 km!'
+    },
+    {
+      tag: 'Science Mystery',
+      q: 'Which gas makes up about 78% of Earth’s atmosphere?',
+      options: ['Oxygen', 'Carbon Dioxide', 'Nitrogen', 'Hydrogen'],
+      answer: 2,
+      explain: 'Air is roughly 78% Nitrogen and 21% Oxygen!'
+    }
+  ],
+  senior: [
+    {
+      tag: 'Algebra Quickie',
+      q: 'If 3x + 7 = 25, what is the value of 2x − 1?',
+      options: ['9', '11', '12', '13'],
+      answer: 1,
+      explain: '3x = 18 gives x = 6, so 2(6) − 1 = 11!'
+    },
+    {
+      tag: 'Probability Toss',
+      q: 'When two fair coins are tossed together, what is the probability of getting at least one Head?',
+      options: ['1/4', '1/2', '3/4', '2/3'],
+      answer: 2,
+      explain: 'Outcomes: HH, HT, TH, TT. 3 out of 4 outcomes have at least one Head!'
+    },
+    {
+      tag: 'Coding Logic',
+      q: 'If APPLE is coded as BQQMF (+1 letter shift), how is MATH coded?',
+      options: ['NBUI', 'MZSG', 'NCVJ', 'NBUJ'],
+      answer: 0,
+      explain: 'Shift each letter +1 forward: M→N, A→B, T→U, H→I = NBUI!'
+    },
+    {
+      tag: 'Physics Pulse',
+      q: 'If the distance between two masses doubles, the gravitational force between them becomes:',
+      options: ['Double', 'Half', 'One-fourth', 'Four times'],
+      answer: 2,
+      explain: 'Gravity follows an inverse-square law (1/r²): doubling distance makes force 1/4!'
+    }
+  ]
+};
+
+function playTeaserChime(isCorrect) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = isCorrect ? [523.25, 659.25, 783.99] : [260, 210];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isCorrect ? 'triangle' : 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + idx * 0.08;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.22);
+    });
+    setTimeout(() => { ctx.close?.().catch?.(() => {}); }, 600);
+  } catch {}
+}
+
+function DailyBrainTeaserCard({ classNumber = 5 }) {
+  const band = Number(classNumber) <= 4 ? 'junior' : Number(classNumber) <= 8 ? 'middle' : 'senior';
+  const pool = DAILY_BRAIN_TEASERS[band];
+  const [idx, setIdx] = useState(0);
+  const [picked, setPicked] = useState(null);
+  const [streak, setStreak] = useState(0);
+  const [soundOn, setSoundOn] = useState(true);
+
+  useEffect(() => {
+    setIdx(0);
+    setPicked(null);
+  }, [band]);
+
+  const item = pool[idx % pool.length];
+  const isCorrect = picked === item.answer;
+
+  function chooseOption(optIdx) {
+    if (picked !== null) return;
+    setPicked(optIdx);
+    const right = optIdx === item.answer;
+    if (right) setStreak(s => s + 1);
+    else setStreak(0);
+    if (soundOn) playTeaserChime(right);
+  }
+
+  function nextPuzzle() {
+    setPicked(null);
+    setIdx(prev => (prev + 1) % pool.length);
+  }
+
+  return (
+    <div className="brain-teaser-card" aria-label="1-Minute Brain Teaser">
+      <div className="brain-teaser-head">
+        <div className="brain-teaser-lead">
+          <span className="perf-head-icon tone-orange"><NavIcon name="bolt" size={18} /></span>
+          <div>
+            <span className="brain-teaser-eyebrow">1-MINUTE WARMUP · CLASS {classNumber}</span>
+            <h3>Brain Teaser Challenge</h3>
+          </div>
+        </div>
+        <div className="brain-teaser-meta">
+          <span className="brain-teaser-tag">{item.tag}</span>
+          {streak > 0 && (
+            <span className="brain-streak-pill">
+              <NavIcon name="sparkles" size={12} />
+              <span>{streak} Streak!</span>
+            </span>
+          )}
+          <button
+            type="button"
+            className="brain-sound-btn"
+            onClick={() => setSoundOn(on => !on)}
+            aria-label={soundOn ? 'Mute sound effects' : 'Enable sound effects'}
+            title={soundOn ? 'Sound On' : 'Muted'}
+          >
+            {soundOn ? '🔊 Sound' : '🔇 Muted'}
+          </button>
+        </div>
+      </div>
+
+      <p className="brain-teaser-q">{item.q}</p>
+
+      <div className="brain-teaser-options">
+        {item.options.map((opt, optIdx) => {
+          const selected = picked === optIdx;
+          const rightChoice = picked !== null && optIdx === item.answer;
+          const wrongChoice = picked !== null && selected && optIdx !== item.answer;
+          return (
+            <button
+              key={opt}
+              type="button"
+              disabled={picked !== null}
+              className={`brain-opt-btn${rightChoice ? ' is-right' : ''}${wrongChoice ? ' is-wrong' : ''}`}
+              onClick={() => chooseOption(optIdx)}
+            >
+              <span className="brain-opt-letter">{String.fromCharCode(65 + optIdx)}</span>
+              <span>{opt}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {picked !== null && (
+        <div className={`brain-teaser-feedback ${isCorrect ? 'is-right' : 'is-wrong'}`}>
+          <div>
+            <strong>{isCorrect ? 'Awesome! You nailed it!' : 'Nice try! Let’s see why:'}</strong>
+            <p>{item.explain}</p>
+          </div>
+          <button type="button" className="prep-continue-btn" onClick={nextPuzzle}>
+            <span>Next Puzzle →</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -2243,10 +2460,27 @@ export function PracticeHubPage({
                 <span className="perf-head-icon tone-teal sm"><NavIcon name="sparkles" size={15} /></span>
                 <strong>Available Tests ({filtered.length})</strong>
               </div>
-              <span className="practice-catalog-pill">
-                <NavIcon name="mock" size={12} />
-                <span>Class {selectedClass || 5} · {olympiadFilter === 'all' ? 'All Olympiads' : olympiadFilter}</span>
-              </span>
+              <div className="practice-catalog-actions">
+                <span className="practice-catalog-pill">
+                  <NavIcon name="mock" size={12} />
+                  <span>Class {selectedClass || 5} · {olympiadFilter === 'all' ? 'All Olympiads' : olympiadFilter}</span>
+                </span>
+                {filtered.length > 0 && (
+                  <button
+                    type="button"
+                    className="practice-surprise-btn"
+                    onClick={() => {
+                      const unlocked = filtered.filter(item => !item.locked);
+                      const pool = unlocked.length ? unlocked : filtered;
+                      const pick = pool[Math.floor(Math.random() * pool.length)];
+                      if (pick) (student ? onStartTest?.(pick) : onStartGuest?.(pick));
+                    }}
+                  >
+                    <NavIcon name="bolt" size={13} />
+                    <span>Surprise Me!</span>
+                  </button>
+                )}
+              </div>
             </div>
             <div className="subject-grid" style={{ marginTop: 12 }}>
               {(() => {

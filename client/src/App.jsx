@@ -470,6 +470,118 @@ function subjectVisualIcon(subjectName = '') {
   return 'award';
 }
 
+function StudentTrophyRoom({ examHistory = [], bookmarkCount = 0 }) {
+  const totalExams = examHistory.length;
+  const bestPct = examHistory.reduce((m, item) => Math.max(m, Number(item?.percentage || 0)), 0);
+  const totalMarks = examHistory.reduce((s, item) => s + Number(item?.marksObtained || 0), 0);
+  const distinctSubjects = new Set(
+    examHistory.map(item => String(item?.subject || '').trim()).filter(Boolean)
+  ).size;
+  const hasFastExam = examHistory.some(item => {
+    const q = Number(item?.totalQuestions || 0);
+    const t = Number(item?.timeTakenSeconds);
+    return q > 0 && Number.isFinite(t) && t > 0 && (t / q) <= 45;
+  });
+
+  const badges = [
+    {
+      id: 'first-steps',
+      icon: 'play',
+      tone: 'blue',
+      title: 'First Steps',
+      desc: 'Finish your 1st Olympiad test',
+      unlocked: totalExams >= 1,
+      progress: `${Math.min(totalExams, 1)}/1 exam`
+    },
+    {
+      id: 'sharp-shooter',
+      icon: 'practice',
+      tone: 'teal',
+      title: 'Sharp Shooter',
+      desc: 'Score 80%+ on any mock test',
+      unlocked: bestPct >= 80,
+      progress: bestPct >= 80 ? `${bestPct}% best` : `${bestPct}% / 80%`
+    },
+    {
+      id: 'speed-star',
+      icon: 'bolt',
+      tone: 'orange',
+      title: 'Speed Star',
+      desc: 'Average ≤ 45s per question',
+      unlocked: hasFastExam,
+      progress: hasFastExam ? 'Fast solver!' : 'Timed quiz goal'
+    },
+    {
+      id: 'bookworm',
+      icon: 'bookmark',
+      tone: 'purple',
+      title: 'Curious Collector',
+      desc: 'Bookmark 3 tricky questions',
+      unlocked: bookmarkCount >= 3,
+      progress: `${Math.min(bookmarkCount, 3)}/3 saved`
+    },
+    {
+      id: 'explorer',
+      icon: 'layers',
+      tone: 'teal',
+      title: 'Quiz Explorer',
+      desc: 'Try 2+ subjects or 5 exams',
+      unlocked: distinctSubjects >= 2 || totalExams >= 5,
+      progress: `${totalExams} exams · ${distinctSubjects} subj`
+    },
+    {
+      id: 'gold-champion',
+      icon: 'award',
+      tone: 'orange',
+      title: 'Gold Champion',
+      desc: 'Score 90%+ (Excellent grade)',
+      unlocked: bestPct >= 90,
+      progress: bestPct >= 90 ? `${bestPct}% best!` : `${bestPct}% / 90%`
+    }
+  ];
+
+  const unlockedCount = badges.filter(b => b.unlocked).length;
+
+  return (
+    <section className="trophy-room-card" aria-label="OlympIQ Trophy Room">
+      <div className="trophy-room-head">
+        <div className="section-head-lead">
+          <span className="perf-head-icon tone-orange"><NavIcon name="plans" size={18} /></span>
+          <div>
+            <div className="eyebrow">OLYMPIQ TROPHY ROOM</div>
+            <h2>Your Badges &amp; Milestones</h2>
+          </div>
+        </div>
+        <div className="trophy-summary-pills">
+          <span className="trophy-stat-pill tone-gold">
+            <NavIcon name="award" size={13} />
+            <span>{unlockedCount} / {badges.length} Unlocked</span>
+          </span>
+          <span className="trophy-stat-pill tone-blue">
+            <NavIcon name="sparkles" size={13} />
+            <span>{totalMarks} Total Stars</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="trophy-badges-grid">
+        {badges.map(b => (
+          <article key={b.id} className={`trophy-badge-card tone-${b.tone}${b.unlocked ? ' is-unlocked' : ' is-locked'}`}>
+            <span className="trophy-badge-icon"><NavIcon name={b.icon} size={20} /></span>
+            <div className="trophy-badge-body">
+              <strong>{b.title}</strong>
+              <p>{b.desc}</p>
+              <span className="trophy-badge-status">
+                {b.unlocked ? '✓ Unlocked' : b.progress}
+              </span>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function PerformanceAnalysisSection({ analytics, subtitle = 'Exam performance insights' }) {
   const analyticsKey = analytics
     ? `${analytics.overallPercentage ?? ''}-${analytics.totalQuestions ?? ''}-${analytics.marksObtained ?? ''}-${subtitle}`
@@ -3701,9 +3813,45 @@ function App() {
                     <div className="section-head-lead">
                       <span className="perf-head-icon tone-blue"><NavIcon name="award" size={17} /></span>
                       <h2>Your points by subject</h2>
+                      {selectedClass && <span className="points-class-badge">Class {selectedClass}</span>}
                     </div>
                     <span>Cumulative points</span>
                   </div>
+                  {(() => {
+                    const classAttemptCounts = new Map();
+                    for (const item of examHistory) {
+                      const cls = Number(item?.classNumber);
+                      if (Number.isInteger(cls) && cls >= 1 && cls <= 12) {
+                        classAttemptCounts.set(cls, (classAttemptCounts.get(cls) || 0) + 1);
+                      }
+                    }
+                    const currentHasSubmissions = subjectPoints.some(item => Number(item?.exams || 0) > 0);
+                    const otherClasses = Array.from(classAttemptCounts.entries())
+                      .filter(([cls]) => String(cls) !== String(selectedClass))
+                      .sort((a, b) => a[0] - b[0]);
+                    if (otherClasses.length === 0 || currentHasSubmissions) return null;
+                    return (
+                      <div className="cross-class-hint-banner">
+                        <div className="cross-class-hint-copy">
+                          <span className="perf-head-icon tone-orange sm"><NavIcon name="sparkles" size={14} /></span>
+                          <span>No saved attempts in <strong>Class {selectedClass}</strong> yet — jump to your active class results:</span>
+                        </div>
+                        <div className="cross-class-hint-pills">
+                          {otherClasses.map(([cls, count]) => (
+                            <button
+                              key={cls}
+                              type="button"
+                              className="cross-class-jump-btn"
+                              onClick={() => selectDashboardClass(String(cls))}
+                            >
+                              <span>Class {cls} ({count} {count === 1 ? 'attempt' : 'attempts'})</span>
+                              <span aria-hidden="true">→</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {subjects.length > 0 && <div className="points-grid">{[...new Set(subjects.map(s => s.subject))].map((subjectName, idx) => {
                     const score = subjectPoints.find(item => item.subject === subjectName);
                     return <div className="points-card" key={subjectName}>
@@ -3718,6 +3866,7 @@ function App() {
                     </div>;
                   })}</div>}
                 </div>
+                <StudentTrophyRoom examHistory={examHistory} bookmarkCount={bookmarks.length} />
                 {dashboardAnalytics && <PerformanceAnalysisSection analytics={dashboardAnalytics} subtitle={`Class ${selectedClass} cumulative performance`} />}
                 {(previousIncorrectCount > 0 || bookmarks.length > 0) && <div className="dashboard-quick-practice">
                   {previousIncorrectCount > 0 && <button type="button" className="action-outline-accent practice-cta-btn" disabled={practiceLoading} onClick={() => handlePracticeIncorrect({ fromDashboard: true })}>
