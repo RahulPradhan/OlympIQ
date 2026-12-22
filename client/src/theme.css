@@ -8338,6 +8338,66 @@ html[data-theme="dark"] .trophy-badge-body p { color: #a9c4d1; }
 html[data-theme="dark"] .trophy-badge-status { background: rgba(148, 163, 184, .18); color: #cbd5e1; }
 html[data-theme="dark"] .trophy-badge-card.is-unlocked .trophy-badge-status { background: rgba(16, 185, 129, .22); color: #6ee7b7; }
 
+/* Admin Quick Filters & Clickable Navigation */
+button.admin-dash-kpi {
+  text-align: left;
+  font: inherit;
+  width: 100%;
+}
+
+.admin-dash-kpi.is-clickable {
+  cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+
+.admin-dash-kpi.is-clickable:hover {
+  transform: translateY(-2px);
+  border-color: #14b8a6;
+  box-shadow: 0 12px 24px rgba(15, 118, 110, .12);
+}
+
+.admin-table-head-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.admin-head-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-head-controls select {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #c5dce6;
+  background: #ffffff;
+  color: #142f3f;
+  font: 600 12px/1.2 'DM Sans', sans-serif;
+}
+
+.admin-head-link-btn {
+  padding: 5px 11px;
+  font-size: 11.5px;
+  min-height: 0;
+}
+
+.admin-mini-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, .85fr);
+  gap: 8px;
+}
+
+html[data-theme="dark"] .admin-head-controls select {
+  background: rgba(11, 28, 39, .92);
+  border-color: rgba(116, 217, 232, .26);
+  color: #e6f3f8;
+}
+
 @media (max-width: 920px) {
   .trophy-badges-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -8345,6 +8405,9 @@ html[data-theme="dark"] .trophy-badge-card.is-unlocked .trophy-badge-status { ba
 }
 
 @media (max-width: 680px) {
+  .admin-mini-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .brain-teaser-card {
     padding: 16px;
   }

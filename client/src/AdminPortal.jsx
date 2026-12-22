@@ -548,40 +548,55 @@ function MockTestBuilderTab({ request, adminHeaders, catalog, canWrite, onChange
   );
 }
 
-function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
+function StudentsResultsTab({ apiBase, request, adminHeaders, catalog, presetFilter = null }) {
   const [results, setResults] = useState([]);
   const [users, setUsers] = useState([]);
   const [tests, setTests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedProfile, setSelectedProfile] = useState(null);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentTier, setStudentTier] = useState('all');
+  const [showAllStudents, setShowAllStudents] = useState(false);
 
   const [filters, setFilters] = useState({
-    q: '',
+    q: presetFilter?.q || '',
     classNumber: '',
     olympiad: '',
     subject: '',
     testId: '',
     date: '',
-    subscriptionStatus: 'all'
+    subscriptionStatus: presetFilter?.subscriptionStatus || 'all'
   });
 
-  async function loadData() {
+  useEffect(() => {
+    if (!presetFilter?.seq) return;
+    setFilters(f => ({
+      ...f,
+      q: presetFilter.q ?? '',
+      subscriptionStatus: presetFilter.subscriptionStatus || 'all'
+    }));
+    setStudentSearch(presetFilter.q ?? '');
+    setStudentTier(presetFilter.studentTier || 'all');
+  }, [presetFilter?.seq]);
+
+  async function loadData(overrideFilters = null) {
+    const active = overrideFilters || filters;
     setLoading(true);
     setError('');
     try {
       const params = new URLSearchParams();
-      if (filters.q.trim()) params.set('q', filters.q.trim());
-      if (filters.classNumber) params.set('class', filters.classNumber);
-      if (filters.olympiad) params.set('olympiad', filters.olympiad);
-      if (filters.subject) params.set('subject', filters.subject);
-      if (filters.testId) params.set('testId', filters.testId);
-      if (filters.date) params.set('date', filters.date);
-      if (filters.subscriptionStatus) params.set('subscriptionStatus', filters.subscriptionStatus);
+      if (active.q.trim()) params.set('q', active.q.trim());
+      if (active.classNumber) params.set('class', active.classNumber);
+      if (active.olympiad) params.set('olympiad', active.olympiad);
+      if (active.subject) params.set('subject', active.subject);
+      if (active.testId) params.set('testId', active.testId);
+      if (active.date) params.set('date', active.date);
+      if (active.subscriptionStatus) params.set('subscriptionStatus', active.subscriptionStatus);
 
       const [resData, usersData, testsData] = await Promise.all([
         request(`/admin/results?${params.toString()}`, { headers: adminHeaders }),
-        request(`/admin/users?q=${encodeURIComponent(filters.q.trim())}`, { headers: adminHeaders }),
+        request(`/admin/users?q=${encodeURIComponent(active.q.trim())}`, { headers: adminHeaders }),
         request('/admin/mock-tests', { headers: adminHeaders })
       ]);
       setResults(resData.results || []);
@@ -596,7 +611,36 @@ function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
 
   useEffect(() => {
     loadData();
-  }, [filters.classNumber, filters.olympiad, filters.subject, filters.testId, filters.date, filters.subscriptionStatus]);
+  }, [filters.classNumber, filters.olympiad, filters.subject, filters.testId, filters.date, filters.subscriptionStatus, presetFilter?.seq]);
+
+  const hasActiveResultFilters = Boolean(
+    filters.q.trim() || filters.classNumber || filters.olympiad || filters.subject ||
+    filters.testId || filters.date || filters.subscriptionStatus !== 'all'
+  );
+
+  function resetResultFilters() {
+    const cleared = {
+      q: '',
+      classNumber: '',
+      olympiad: '',
+      subject: '',
+      testId: '',
+      date: '',
+      subscriptionStatus: 'all'
+    };
+    setFilters(cleared);
+    loadData(cleared);
+  }
+
+  const filteredUsers = users.filter(u => {
+    if (studentTier === 'premium' && !u.subscription?.isPremium) return false;
+    if (studentTier === 'free' && u.subscription?.isPremium) return false;
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return true;
+    const hay = `${u.name || ''} ${u.email || ''} ${u.mobile || ''} ${u.userId || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+  const visibleUsers = showAllStudents ? filteredUsers : filteredUsers.slice(0, 25);
 
   async function openStudentProfile(userId) {
     if (!userId) return;
@@ -674,7 +718,10 @@ function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
           <option value="expired">Expired</option>
           <option value="guest">Guest</option>
         </select>
-        <button type="button" className="secondary" onClick={loadData}>Apply</button>
+        <button type="button" className="secondary" onClick={() => loadData()}>Apply</button>
+        {hasActiveResultFilters && (
+          <button type="button" className="secondary" onClick={resetResultFilters}>Clear</button>
+        )}
       </div>
 
       {error && <div className="error">{error}</div>}
@@ -725,9 +772,26 @@ function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
         </div>
 
         <div className="admin-side-form">
-          <h3>Registered Students ({users.length})</h3>
+          <div className="admin-table-head-bar">
+            <h3>Registered Students ({filteredUsers.length}{filteredUsers.length !== users.length ? ` of ${users.length}` : ''})</h3>
+          </div>
+          <div className="admin-mini-filters">
+            <input
+              type="search"
+              value={studentSearch}
+              onChange={e => setStudentSearch(e.target.value)}
+              placeholder="Filter students by name, email, mobile…"
+            />
+            <select value={studentTier} onChange={e => setStudentTier(e.target.value)}>
+              <option value="all">All Tiers</option>
+              <option value="premium">Premium Only</option>
+              <option value="free">Free Only</option>
+            </select>
+          </div>
           <div className="admin-students-mini">
-            {users.slice(0, 25).map(u => (
+            {visibleUsers.length === 0 ? (
+              <p className="muted small" style={{ margin: '6px 0' }}>No matching students found.</p>
+            ) : visibleUsers.map(u => (
               <button key={u.userId} type="button" className="admin-student-row-btn" onClick={() => openStudentProfile(u.userId)}>
                 <div>
                   <strong>{u.name}</strong>
@@ -739,6 +803,11 @@ function StudentsResultsTab({ apiBase, request, adminHeaders, catalog }) {
               </button>
             ))}
           </div>
+          {filteredUsers.length > 25 && (
+            <button type="button" className="secondary" onClick={() => setShowAllStudents(s => !s)}>
+              {showAllStudents ? 'Show Top 25' : `Show All (${filteredUsers.length})`}
+            </button>
+          )}
         </div>
       </div>
 
@@ -821,6 +890,16 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
   const [accountForm, setAccountForm] = useState({ name: '', email: '', password: '', roleId: 'role-content-manager' });
   const [roleNotice, setRoleNotice] = useState('');
   const [roleError, setRoleError] = useState('');
+  const [regTierFilter, setRegTierFilter] = useState('all');
+  const [subTypeFilter, setSubTypeFilter] = useState('all');
+  const [subClassFilter, setSubClassFilter] = useState('all');
+  const [studentPreset, setStudentPreset] = useState(null);
+
+  function openStudentsWithFilter({ q = '', subscriptionStatus = 'all', studentTier = 'all' } = {}) {
+    if (!hasPerm('results:read')) return;
+    setStudentPreset({ q, subscriptionStatus, studentTier, seq: Date.now() });
+    setTab('students');
+  }
 
   const adminHeaders = {
     ...(adminToken ? { 'x-admin-token': adminToken } : {}),
@@ -1007,13 +1086,27 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
           {tab === 'dashboard' && dashboard && (
             <div className="admin-pane-stack">
               <div className="admin-dashboard-kpis">
-                <div className="admin-dash-kpi"><span>Registered Students</span><strong>{dashboard.kpis.totalRegisteredStudents}</strong></div>
-                <div className="admin-dash-kpi accent"><span>Active Subscribers</span><strong>{dashboard.kpis.totalActiveSubscribers}</strong></div>
-                <div className="admin-dash-kpi"><span>Free Users</span><strong>{dashboard.kpis.totalFreeUsers}</strong></div>
-                <div className="admin-dash-kpi"><span>Total Mock Tests</span><strong>{dashboard.kpis.totalMockTests}</strong><small>{dashboard.kpis.publishedMockTests} published</small></div>
-                <div className="admin-dash-kpi"><span>Total Questions</span><strong>{dashboard.kpis.totalQuestions}</strong></div>
-                <div className="admin-dash-kpi"><span>Total Attempts</span><strong>{dashboard.kpis.totalExamAttempts}</strong></div>
-                <div className="admin-dash-kpi"><span>Today&apos;s Attempts</span><strong>{dashboard.kpis.todaysExamAttempts}</strong></div>
+                <button type="button" className="admin-dash-kpi is-clickable" onClick={() => openStudentsWithFilter()}>
+                  <span>Registered Students</span><strong>{dashboard.kpis.totalRegisteredStudents}</strong>
+                </button>
+                <button type="button" className="admin-dash-kpi accent is-clickable" onClick={() => openStudentsWithFilter({ subscriptionStatus: 'premium', studentTier: 'premium' })}>
+                  <span>Active Subscribers</span><strong>{dashboard.kpis.totalActiveSubscribers}</strong>
+                </button>
+                <button type="button" className="admin-dash-kpi is-clickable" onClick={() => openStudentsWithFilter({ subscriptionStatus: 'free', studentTier: 'free' })}>
+                  <span>Free Users</span><strong>{dashboard.kpis.totalFreeUsers}</strong>
+                </button>
+                <button type="button" className="admin-dash-kpi is-clickable" onClick={() => hasPerm('tests:read') && setTab('tests')}>
+                  <span>Total Mock Tests</span><strong>{dashboard.kpis.totalMockTests}</strong><small>{dashboard.kpis.publishedMockTests} published</small>
+                </button>
+                <button type="button" className="admin-dash-kpi is-clickable" onClick={() => hasPerm('questions:read') && setTab('questions')}>
+                  <span>Total Questions</span><strong>{dashboard.kpis.totalQuestions}</strong>
+                </button>
+                <button type="button" className="admin-dash-kpi is-clickable" onClick={() => openStudentsWithFilter()}>
+                  <span>Total Attempts</span><strong>{dashboard.kpis.totalExamAttempts}</strong>
+                </button>
+                <button type="button" className="admin-dash-kpi is-clickable" onClick={() => openStudentsWithFilter()}>
+                  <span>Today&apos;s Attempts</span><strong>{dashboard.kpis.todaysExamAttempts}</strong>
+                </button>
                 <div className="admin-dash-kpi accent"><span>Verified Payments</span><strong>{dashboard.kpis.totalVerifiedPayments}</strong></div>
                 <div className="admin-dash-kpi accent"><span>Monthly Revenue</span><strong>{formatInr(dashboard.kpis.monthlyRevenue)}</strong><small>Total: {formatInr(dashboard.kpis.totalRevenue)}</small></div>
               </div>
@@ -1050,42 +1143,119 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
               </div>
 
               <div className="admin-two-col-forms">
-                <div className="admin-table-wrap">
-                  <div className="admin-table-head-bar"><h3>Recent Student Registrations</h3></div>
-                  <table className="admin-table">
-                    <thead><tr><th>Student</th><th>Tier</th><th>Registered</th></tr></thead>
-                    <tbody>
-                      {dashboard.recentRegistrations.length === 0 ? (
-                        <tr><td colSpan={3} className="muted">No registrations yet.</td></tr>
-                      ) : dashboard.recentRegistrations.map(u => (
-                        <tr key={u.userId}>
-                          <td><strong>{u.name}</strong><div className="muted small">{u.email}</div></td>
-                          <td><span className={`status-pill ${u.isPremium ? 'status-captured' : 'status-created'}`}>{u.isPremium ? 'Premium' : 'Free'}</span></td>
-                          <td className="small">{formatDateTime(u.createdAt)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                {(() => {
+                  const filteredRegs = (dashboard.recentRegistrations || []).filter(u => {
+                    if (regTierFilter === 'premium') return Boolean(u.isPremium);
+                    if (regTierFilter === 'free') return !u.isPremium;
+                    return true;
+                  });
+                  return (
+                    <div className="admin-table-wrap">
+                      <div className="admin-table-head-bar">
+                        <h3>Recent Student Registrations</h3>
+                        <div className="admin-head-controls">
+                          <select aria-label="Filter recent registrations by tier" value={regTierFilter} onChange={e => setRegTierFilter(e.target.value)}>
+                            <option value="all">All Tiers</option>
+                            <option value="premium">Premium</option>
+                            <option value="free">Free</option>
+                          </select>
+                          {hasPerm('results:read') && (
+                            <button type="button" className="secondary admin-head-link-btn" onClick={() => openStudentsWithFilter({ studentTier: regTierFilter })}>
+                              View All →
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <table className="admin-table">
+                        <thead><tr><th>Student</th><th>Tier</th><th>Registered</th></tr></thead>
+                        <tbody>
+                          {filteredRegs.length === 0 ? (
+                            <tr><td colSpan={3} className="muted">No matching registrations.</td></tr>
+                          ) : filteredRegs.map(u => (
+                            <tr key={u.userId}>
+                              <td>
+                                {hasPerm('results:read') ? (
+                                  <button type="button" className="footer-admin-link" onClick={() => openStudentsWithFilter({ q: u.email || u.name })}>
+                                    <strong>{u.name}</strong>
+                                  </button>
+                                ) : (
+                                  <strong>{u.name}</strong>
+                                )}
+                                <div className="muted small">{u.email}</div>
+                              </td>
+                              <td><span className={`status-pill ${u.isPremium ? 'status-captured' : 'status-created'}`}>{u.isPremium ? 'Premium' : 'Free'}</span></td>
+                              <td className="small">{formatDateTime(u.createdAt)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
 
-                <div className="admin-table-wrap">
-                  <div className="admin-table-head-bar"><h3>Recent Exam Submissions</h3></div>
-                  <table className="admin-table">
-                    <thead><tr><th>Student</th><th>Exam</th><th>Score</th><th>Date</th></tr></thead>
-                    <tbody>
-                      {dashboard.recentSubmissions.length === 0 ? (
-                        <tr><td colSpan={4} className="muted">No submissions yet.</td></tr>
-                      ) : dashboard.recentSubmissions.map(s => (
-                        <tr key={s.attemptId}>
-                          <td><strong>{s.studentName}</strong>{s.isGuest ? ' (Guest)' : ''}</td>
-                          <td>{s.examName} (C{s.classNumber})</td>
-                          <td><strong>{s.marksObtained}/{s.totalMarks}</strong> ({s.percentage}%)</td>
-                          <td className="small">{formatDateTime(s.submittedAt)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                {(() => {
+                  const subClasses = Array.from(new Set(
+                    (dashboard.recentSubmissions || []).map(s => Number(s.classNumber)).filter(n => Number.isFinite(n) && n > 0)
+                  )).sort((a, b) => a - b);
+                  const filteredSubs = (dashboard.recentSubmissions || []).filter(s => {
+                    if (subTypeFilter === 'guest' && !s.isGuest) return false;
+                    if (subTypeFilter === 'registered' && s.isGuest) return false;
+                    if (subClassFilter !== 'all' && String(s.classNumber) !== subClassFilter) return false;
+                    return true;
+                  });
+                  return (
+                    <div className="admin-table-wrap">
+                      <div className="admin-table-head-bar">
+                        <h3>Recent Exam Submissions</h3>
+                        <div className="admin-head-controls">
+                          <select aria-label="Filter recent submissions by student type" value={subTypeFilter} onChange={e => setSubTypeFilter(e.target.value)}>
+                            <option value="all">All Types</option>
+                            <option value="registered">Registered</option>
+                            <option value="guest">Guest</option>
+                          </select>
+                          {subClasses.length > 0 && (
+                            <select aria-label="Filter recent submissions by class" value={subClassFilter} onChange={e => setSubClassFilter(e.target.value)}>
+                              <option value="all">All Classes</option>
+                              {subClasses.map(c => <option key={c} value={String(c)}>Class {c}</option>)}
+                            </select>
+                          )}
+                          {hasPerm('results:read') && (
+                            <button
+                              type="button"
+                              className="secondary admin-head-link-btn"
+                              onClick={() => openStudentsWithFilter({ subscriptionStatus: subTypeFilter === 'guest' ? 'guest' : 'all' })}
+                            >
+                              View All →
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <table className="admin-table">
+                        <thead><tr><th>Student</th><th>Exam</th><th>Score</th><th>Date</th></tr></thead>
+                        <tbody>
+                          {filteredSubs.length === 0 ? (
+                            <tr><td colSpan={4} className="muted">No matching submissions.</td></tr>
+                          ) : filteredSubs.map(s => (
+                            <tr key={s.attemptId}>
+                              <td>
+                                {hasPerm('results:read') && !s.isGuest ? (
+                                  <button type="button" className="footer-admin-link" onClick={() => openStudentsWithFilter({ q: s.studentEmail || s.studentName })}>
+                                    <strong>{s.studentName}</strong>
+                                  </button>
+                                ) : (
+                                  <><strong>{s.studentName}</strong>{s.isGuest ? ' (Guest)' : ''}</>
+                                )}
+                              </td>
+                              <td>{s.examName} (C{s.classNumber})</td>
+                              <td><strong>{s.marksObtained}/{s.totalMarks}</strong> ({s.percentage}%)</td>
+                              <td className="small">{formatDateTime(s.submittedAt)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1127,6 +1297,7 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
               request={request}
               adminHeaders={adminHeaders}
               catalog={catalog}
+              presetFilter={studentPreset}
             />
           )}
 
