@@ -526,6 +526,7 @@ function getOptionalStudent(req) {
 }
 function syncTestsCatalog() {
   try {
+    adminStore.syncAllQuestionBankPracticeSets?.();
     return adminStore.listMockTests({ includeUnpublished: true });
   } catch {
     return [];
@@ -534,21 +535,23 @@ function syncTestsCatalog() {
 function syncQuestionBankWorkbooksInDir(targetDir, { force = false } = {}) {
   const summaries = [];
   if (!fs.existsSync(targetDir)) return summaries;
-  const skipNames = new Set(['accounts.xlsx', 'results.xlsx', 'questions.xlsx']);
+  const skipNames = new Set(['accounts.xlsx', 'results.xlsx']);
   const files = fs.readdirSync(targetDir)
     .filter(name => /\.xlsx$/i.test(name) && !name.startsWith('~$') && !skipNames.has(name.toLowerCase()) && !/template/i.test(name))
     .sort((a, b) => a.localeCompare(b));
   for (const filename of files) {
     try {
       const fullPath = path.join(targetDir, filename);
-      const wb = XLSX.readFile(fullPath);
+      const fileBuf = fs.readFileSync(fullPath);
+      const contentHash = crypto.createHash('sha1').update(fileBuf).digest('hex');
+      const wb = XLSX.read(fileBuf, { type: 'buffer' });
       const sheetName = wb.SheetNames.find(n => /^questionbank$/i.test(n) || /^questions$/i.test(n)) || wb.SheetNames[0];
       if (!sheetName) continue;
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
       if (!rows.length) continue;
       const sampleKeys = Object.keys(rows[0]).map(k => k.toLowerCase());
       if (!sampleKeys.includes('question_text') && !sampleKeys.includes('question')) continue;
-      const summary = adminStore.bootstrapFromWorkbookRows({ filename, rows, force });
+      const summary = adminStore.bootstrapFromWorkbookRows({ filename, rows, contentHash, force });
       summaries.push(summary);
     } catch (err) {
       summaries.push({ filename, error: err.message });
@@ -2701,6 +2704,9 @@ app.get('/api/admin/questions/template', requireAdminAuth('questions:read'), (re
       { Column: 'Difficulty Level', Required: 'No', Notes: 'easy, medium (default), or hard' },
       { Column: 'Marks', Required: 'No', Notes: 'Positive number (default 1)' },
       { Column: 'Negative Marks', Required: 'No', Notes: '0 or positive number (default 0)' },
+      { Column: 'Image URL', Required: 'No', Notes: 'HTTPS link or /questions/filename.jpg (required for image_mcq)' },
+      { Column: 'Diagram URL', Required: 'No', Notes: 'Optional secondary diagram URL (or used for diagram_mcq)' },
+      { Column: 'Source or Author', Required: 'No', Notes: 'Optional author or book reference' },
       { Column: 'Publication Status', Required: 'No', Notes: 'published (default) or draft' }
     ]);
     XLSX.utils.book_append_sheet(wb, guide, 'FieldGuide');

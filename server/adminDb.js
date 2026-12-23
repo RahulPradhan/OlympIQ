@@ -839,11 +839,13 @@ export function createAdminStore(subscriptionStore) {
     });
   }
 
-  function bootstrapFromWorkbookRows({ filename, rows = [], force = false }) {
+  function bootstrapFromWorkbookRows({ filename, rows = [], contentHash = '', force = false }) {
     const cleanFile = String(filename || '').trim();
     if (!cleanFile || !Array.isArray(rows) || !rows.length) return { filename: cleanFile, skipped: true, importedQuestions: 0, createdTests: 0 };
     const metaKey = `imported_xlsx::${cleanFile}`;
-    if (!force && getMeta(metaKey) !== null) {
+    const hashKey = `imported_xlsx_hash::${cleanFile}`;
+    const prevHash = contentHash ? getMeta(hashKey) : null;
+    if (!force && getMeta(metaKey) !== null && (!contentHash || prevHash === contentHash)) {
       return { filename: cleanFile, alreadyImported: true, importedQuestions: 0, createdTests: 0 };
     }
 
@@ -949,13 +951,19 @@ export function createAdminStore(subscriptionStore) {
         VALUES (?, ?, ?, ?)
       `);
 
+      const isCoreQuestionsWorkbook = cleanFile.toLowerCase() === 'questions.xlsx';
       for (const g of grouped.values()) {
+        if (isCoreQuestionsWorkbook) {
+          syncQuestionBankPracticeSet({ classNumber: g.classNumber, subject: g.subject });
+          continue;
+        }
         const CHUNK_SIZE = 25;
         const chunks = [];
         for (let i = 0; i < g.items.length; i += CHUNK_SIZE) {
           chunks.push(g.items.slice(i, i + CHUNK_SIZE));
         }
 
+        let appendedExisting = false;
         chunks.forEach((chunk, cIdx) => {
           const setNum = cIdx + 1;
           const prefix = g.olympiad ? `${g.olympiad} ` : '';
@@ -989,11 +997,17 @@ export function createAdminStore(subscriptionStore) {
             });
             const saved = getMockTestById(testId);
             syncTestAccessForMockTest(saved);
+          } else {
+            appendedExisting = true;
           }
         });
+        if (appendedExisting) {
+          syncQuestionBankPracticeSet({ classNumber: g.classNumber, subject: g.subject });
+        }
       }
 
       setMeta(metaKey, String(importedQuestions));
+      if (contentHash) setMeta(hashKey, contentHash);
       if (importedQuestions > 0) {
         logAudit({
           actorType: 'system',
@@ -1556,6 +1570,7 @@ export function createAdminStore(subscriptionStore) {
         olympiadCode: normalized.olympiad,
         chapterName: normalized.chapter
       });
+      syncQuestionBankPracticeSet({ classNumber: normalized.classNumber, subject: normalized.subject });
       logAudit({
         actorType: 'admin',
         actorId,
@@ -1636,6 +1651,10 @@ export function createAdminStore(subscriptionStore) {
         olympiadCode: normalized.olympiad,
         chapterName: normalized.chapter
       });
+      if (Number(existing.class_number) !== Number(normalized.classNumber) || String(existing.subject).toLowerCase() !== String(normalized.subject).toLowerCase()) {
+        syncQuestionBankPracticeSet({ classNumber: existing.class_number, subject: existing.subject });
+      }
+      syncQuestionBankPracticeSet({ classNumber: normalized.classNumber, subject: normalized.subject });
       logAudit({
         actorType: 'admin',
         actorId,
@@ -1670,6 +1689,7 @@ export function createAdminStore(subscriptionStore) {
     withTransaction(() => {
       db.prepare('DELETE FROM test_questions WHERE question_id = ?').run(existing.question_id);
       db.prepare('DELETE FROM questions WHERE question_id = ?').run(existing.question_id);
+      syncQuestionBankPracticeSet({ classNumber: existing.class_number, subject: existing.subject });
       logAudit({
         actorType: 'admin',
         actorId,
@@ -1750,6 +1770,7 @@ export function createAdminStore(subscriptionStore) {
     const now = new Date().toISOString();
     const importedIds = [];
     withTransaction(() => {
+      const affectedPairs = new Map();
       const insertStmt = db.prepare(`
         INSERT INTO questions
           (question_id, class_number, olympiad, subject, chapter, topic, question_type, question_text,
@@ -1792,7 +1813,12 @@ export function createAdminStore(subscriptionStore) {
           olympiadCode: q.olympiad,
           chapterName: q.chapter
         });
+        affectedPairs.set(`${q.classNumber}::${q.subject.toLowerCase()}`, { classNumber: q.classNumber, subject: q.subject });
         importedIds.push(questionId);
+      }
+
+      for (const pair of affectedPairs.values()) {
+        syncQuestionBankPracticeSet(pair);
       }
 
       logAudit({
@@ -2071,6 +2097,7 @@ export function createAdminStore(subscriptionStore) {
       ensureSubjectAndChapter({ classNumber, subjectName: subject, olympiadCode: olympiad, chapterName: chapter });
       const saved = getMockTestById(resolvedTestId);
       syncTestAccessForMockTest(saved);
+      syncQuestionBankPracticeSet({ classNumber, subject });
 
       logAudit({
         actorType: 'admin',
@@ -2089,9 +2116,111 @@ export function createAdminStore(subscriptionStore) {
     withTransaction(() => {
       db.prepare('DELETE FROM mock_tests WHERE test_id = ?').run(existing.testId);
       db.prepare('DELETE FROM test_access WHERE test_id = ?').run(existing.testId);
+      if (existing.createdBy !== 'question-bank-auto-sync') {
+        syncQuestionBankPracticeSet({ classNumber: existing.classNumber, subject: existing.subject });
+      }
       logAudit({ actorType: 'admin', actorId, action: 'MOCK_TEST_DELETED', details: { testId: existing.testId, testName: existing.testName } });
     });
     return { deleted: true, testId: existing.testId };
+  }
+
+  function syncQuestionBankPracticeSet({ classNumber, subject }) {
+    const cls = parseClassValue(classNumber);
+    const cleanSubject = String(subject || '').trim();
+    if (cls === null || !cleanSubject) return null;
+
+    const autoTestId = `test-qb-c${cls}-${slugify(cleanSubject) || 'practice'}`.slice(0, 64);
+    const standalone = db.prepare(`
+      SELECT q.*
+      FROM questions q
+      WHERE q.class_number = ?
+        AND LOWER(q.subject) = LOWER(?)
+        AND q.publication_status = 'published'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM test_questions tq
+          JOIN mock_tests m ON m.test_id = tq.test_id
+          WHERE tq.question_id = q.question_id
+            AND tq.test_id != ?
+            AND m.published_status = 'published'
+        )
+      ORDER BY q.created_at ASC
+    `).all(cls, cleanSubject, autoTestId);
+
+    const existing = getMockTestById(autoTestId);
+
+    if (!standalone.length) {
+      if (existing && existing.createdBy === 'question-bank-auto-sync') {
+        db.prepare('DELETE FROM test_questions WHERE test_id = ?').run(autoTestId);
+        db.prepare('DELETE FROM test_access WHERE test_id = ?').run(autoTestId);
+        db.prepare('DELETE FROM mock_tests WHERE test_id = ?').run(autoTestId);
+      }
+      return null;
+    }
+
+    const olympiad = existing?.olympiad || standalone.find(r => r.olympiad)?.olympiad || '';
+    const testName = existing?.testName || `Class ${cls} ${olympiad ? `${olympiad} ` : ''}${cleanSubject} Practice`;
+    const chapters = Array.from(new Set(standalone.map(r => String(r.chapter || '').trim()).filter(Boolean)));
+    const totalMarks = Number(standalone.reduce((sum, r) => sum + Number(r.marks || 1), 0).toFixed(2));
+    const negativeMarks = Math.max(0, ...standalone.map(r => Number(r.negative_marks || 0)));
+    const durationMinutes = existing?.durationMinutes || Math.max(5, Math.min(60, standalone.length * 2));
+    const accessType = existing?.accessType || 'free';
+    const publishedStatus = existing ? (existing.publishedStatus ? 'published' : 'draft') : 'published';
+    const instructions = existing?.instructions || 'Read each question carefully. The timer starts once you enter the exam and submits automatically on expiry.';
+    const now = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO mock_tests
+        (test_id, test_name, class_number, olympiad, subject, chapter, creation_mode, question_count, duration_minutes,
+         marks_per_question, negative_marks, total_marks, difficulty, access_type, published_status, instructions,
+         randomize_questions, randomize_options, auto_submit, show_explanation_after_submit, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, NULL, ?, ?, 'mixed', ?, ?, ?, 1, 0, 1, 1, 'question-bank-auto-sync', ?, ?)
+      ON CONFLICT(test_id) DO UPDATE SET
+        question_count = excluded.question_count,
+        chapter = excluded.chapter,
+        total_marks = excluded.total_marks,
+        negative_marks = excluded.negative_marks,
+        updated_at = excluded.updated_at
+    `).run(
+      autoTestId,
+      testName,
+      cls,
+      olympiad,
+      cleanSubject,
+      chapters.join(', '),
+      standalone.length,
+      durationMinutes,
+      negativeMarks,
+      totalMarks,
+      accessType,
+      publishedStatus,
+      instructions,
+      now,
+      now
+    );
+
+    db.prepare('DELETE FROM test_questions WHERE test_id = ?').run(autoTestId);
+    const insTQ = db.prepare('INSERT INTO test_questions (id, test_id, question_id, sort_order) VALUES (?, ?, ?, ?)');
+    standalone.forEach((row, idx) => {
+      insTQ.run(crypto.randomUUID(), autoTestId, row.question_id, idx + 1);
+    });
+
+    const saved = getMockTestById(autoTestId);
+    if (saved) syncTestAccessForMockTest(saved);
+    return saved;
+  }
+
+  function syncAllQuestionBankPracticeSets() {
+    const pairs = db.prepare(`
+      SELECT DISTINCT class_number, subject
+      FROM questions
+      WHERE publication_status = 'published'
+    `).all();
+    withTransaction(() => {
+      for (const pair of pairs) {
+        syncQuestionBankPracticeSet({ classNumber: pair.class_number, subject: pair.subject });
+      }
+    });
   }
 
   // ---- Attempt Snapshot & Grading Persistence ----
@@ -2579,6 +2708,7 @@ export function createAdminStore(subscriptionStore) {
     resolveMockTestForExam,
     saveMockTest,
     deleteMockTest,
+    syncAllQuestionBankPracticeSets,
     createAttemptSnapshot,
     getAttemptSnapshotRecord,
     recordSubmittedAttempt,

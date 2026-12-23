@@ -270,9 +270,10 @@ function ActionLoaderOverlay({ open, title = 'Loading…', subtitle = 'Please wa
   </div>;
 }
 
-function ExamQuestionPalette({ total, currentIndex, answers, onSelect }) {
+function ExamQuestionPalette({ total, currentIndex, answers, flagged = {}, onSelect, onFinishRequest = null }) {
   const isAnswered = idx => Boolean(String(answers?.[idx] ?? '').trim());
   const answeredCount = Array.from({ length: total }, (_, idx) => idx).filter(isAnswered).length;
+  const flaggedCount = Array.from({ length: total }, (_, idx) => idx).filter(idx => Boolean(flagged?.[idx])).length;
   return <aside className="exam-palette-card" aria-label="Question navigator">
     <div className="exam-palette-head">
       <div>
@@ -283,18 +284,20 @@ function ExamQuestionPalette({ total, currentIndex, answers, onSelect }) {
     </div>
     <div className="exam-palette-legend">
       <span><i className="dot done" />Answered ({answeredCount})</span>
+      <span><i className="dot flagged" />Review ({flaggedCount})</span>
       <span><i className="dot pending" />Unattempted ({Math.max(0, total - answeredCount)})</span>
     </div>
     <div className="question-dots exam-palette-grid">
       {Array.from({ length: total }, (_, idx) => {
         const done = isAnswered(idx);
+        const isFlagged = Boolean(flagged?.[idx]);
         return (
           <button
             type="button"
             key={idx}
-            className={`${currentIndex === idx ? 'active' : ''} ${done ? 'done' : 'unattempted'}`}
+            className={`${currentIndex === idx ? 'active' : ''} ${done ? 'done' : 'unattempted'} ${isFlagged ? 'flagged' : ''}`}
             onClick={() => onSelect(idx)}
-            aria-label={`Question ${idx + 1}, ${done ? 'answered' : 'unattempted'}`}
+            aria-label={`Question ${idx + 1}, ${done ? 'answered' : 'unattempted'}${isFlagged ? ', marked for review' : ''}`}
             aria-current={currentIndex === idx ? 'step' : undefined}
           >
             {idx + 1}
@@ -302,7 +305,186 @@ function ExamQuestionPalette({ total, currentIndex, answers, onSelect }) {
         );
       })}
     </div>
+    {onFinishRequest && (
+      <button type="button" className="exam-palette-finish-btn" onClick={onFinishRequest}>
+        Finish &amp; Submit Exam →
+      </button>
+    )}
   </aside>;
+}
+
+function useExamSpeech({ active, text }) {
+  const [speaking, setSpeaking] = useState(false);
+  const supported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+
+  const stop = () => {
+    if (!supported) return;
+    try { window.speechSynthesis.cancel(); } catch {}
+    setSpeaking(false);
+  };
+
+  useEffect(() => {
+    stop();
+    return () => stop();
+  }, [active, text]);
+
+  function toggle() {
+    if (!supported || !text) return;
+    if (speaking) {
+      stop();
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      const preferredVoice = voices.find(v => /en[-_]IN/i.test(v.lang))
+        || voices.find(v => /en[-_](GB|US)/i.test(v.lang))
+        || voices.find(v => /^en/i.test(v.lang));
+      if (preferredVoice) utterance.voice = preferredVoice;
+      utterance.lang = preferredVoice?.lang || 'en-IN';
+      utterance.rate = 0.94;
+      utterance.pitch = 1.03;
+      utterance.onend = () => setSpeaking(false);
+      utterance.onerror = () => setSpeaking(false);
+      setSpeaking(true);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setSpeaking(false);
+    }
+  }
+
+  return { supported, speaking, toggle, stop };
+}
+
+function useExamKeyboardShortcuts({ active, blocked = false, questionCount = 0, index, setIndex, onSelectLetter, onToggleFlag }) {
+  const handlersRef = useRef({});
+  handlersRef.current = { questionCount, index, setIndex, onSelectLetter, onToggleFlag };
+
+  useEffect(() => {
+    if (!active || blocked || !questionCount) return undefined;
+    const handleKeyDown = event => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      }
+      const { questionCount: total, index: curIdx, setIndex: goIdx, onSelectLetter: pickLetter, onToggleFlag: toggleFlag } = handlersRef.current;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        goIdx(v => Math.max(0, v - 1));
+        return;
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        goIdx(v => Math.min(total - 1, v + 1));
+        return;
+      }
+      const lower = event.key.toLowerCase();
+      if (lower === 'r') {
+        event.preventDefault();
+        toggleFlag?.(curIdx);
+        return;
+      }
+      const letterMap = { a: 'A', b: 'B', c: 'C', d: 'D', '1': 'A', '2': 'B', '3': 'C', '4': 'D' };
+      const chosen = letterMap[lower];
+      if (chosen) {
+        event.preventDefault();
+        pickLetter?.(chosen);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [active, blocked, questionCount]);
+}
+
+function ExamQuestionUtilityBar({ speechSupported, speaking, onToggleSpeech, isFlagged, onToggleFlag, hasAnswer, onClearAnswer }) {
+  return (
+    <div className="exam-question-tools">
+      <div className="exam-question-tools-left">
+        {speechSupported && (
+          <button
+            type="button"
+            className={`exam-tool-pill${speaking ? ' is-speaking' : ''}`}
+            onClick={onToggleSpeech}
+          >
+            <span aria-hidden="true">{speaking ? '🔇' : '🔊'}</span>
+            <span>{speaking ? 'Stop Voice' : 'Read Question'}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`exam-tool-pill is-flag${isFlagged ? ' is-active' : ''}`}
+          onClick={onToggleFlag}
+          aria-pressed={isFlagged}
+        >
+          <span aria-hidden="true">{isFlagged ? '⚑' : '⚐'}</span>
+          <span>{isFlagged ? 'Marked for Review' : 'Mark for Review'}</span>
+        </button>
+        <button
+          type="button"
+          className="exam-tool-pill is-clear"
+          disabled={!hasAnswer}
+          onClick={onClearAnswer}
+        >
+          <span aria-hidden="true">✕</span>
+          <span>Clear Answer</span>
+        </button>
+      </div>
+      <span className="exam-shortcut-hint" aria-hidden="true">Keys: A–D · ←/→ · R</span>
+    </div>
+  );
+}
+
+function ExamSubmitConfirmModal({ open, busy = false, total = 0, answeredCount = 0, flaggedCount = 0, onClose, onConfirm }) {
+  if (!open) return null;
+  const unattemptedCount = Math.max(0, total - answeredCount);
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={() => { if (!busy) onClose?.(); }}>
+      <div
+        className="modal-card exam-submit-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="exam-submit-modal-title"
+        onClick={event => event.stopPropagation()}
+      >
+        <div className="eyebrow">FINAL CHECK</div>
+        <h3 id="exam-submit-modal-title">Ready to submit your exam?</h3>
+        <div className="exam-submit-stats">
+          <div className="exam-submit-stat is-done">
+            <strong>{answeredCount}</strong>
+            <span>Answered</span>
+          </div>
+          <div className={`exam-submit-stat${unattemptedCount > 0 ? ' is-warn' : ''}`}>
+            <strong>{unattemptedCount}</strong>
+            <span>Unattempted</span>
+          </div>
+          <div className={`exam-submit-stat${flaggedCount > 0 ? ' is-flag' : ''}`}>
+            <strong>{flaggedCount}</strong>
+            <span>For Review</span>
+          </div>
+        </div>
+        {(unattemptedCount > 0 || flaggedCount > 0) ? (
+          <p className="exam-submit-note is-warn">
+            You still have {unattemptedCount > 0 ? `${unattemptedCount} unattempted` : ''}
+            {unattemptedCount > 0 && flaggedCount > 0 ? ' and ' : ''}
+            {flaggedCount > 0 ? `${flaggedCount} marked for review` : ''} question(s). Remember, unanswered questions earn 0 marks!
+          </p>
+        ) : (
+          <p className="exam-submit-note">All {total} questions answered cleanly. Submit now to see your detailed score &amp; explanations.</p>
+        )}
+        <div className="exam-submit-actions">
+          <button type="button" className="secondary" disabled={busy} onClick={onClose}>
+            Review Questions
+          </button>
+          <button type="button" className="primary" disabled={busy} onClick={onConfirm}>
+            {busy ? 'Submitting…' : 'Submit Exam →'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function ResultSummaryCard({ result, fallback = {}, performanceConfig = DEFAULT_PERFORMANCE_CONFIG }) {
@@ -325,7 +507,20 @@ function ResultSummaryCard({ result, fallback = {}, performanceConfig = DEFAULT_
   const totalQuestions = result?.totalQuestions ?? fallback.totalQuestions ?? attempted;
   const wrong = result?.wrong ?? Math.max(0, attempted - correct);
   const unattempted = result?.unattempted ?? Math.max(0, totalQuestions - attempted);
+  const timeTakenSeconds = Number(result?.timeTakenSeconds ?? fallback.timeTakenSeconds ?? 0);
   const timeTaken = result?.timeTaken || formatDuration(result?.timeTakenSeconds ?? fallback.timeTakenSeconds);
+
+  const earnedBadges = [];
+  if (percentage >= 90) earnedBadges.push({ icon: '🏆', label: 'Gold Champion', tone: 'gold' });
+  else if (percentage >= 75) earnedBadges.push({ icon: '🎯', label: 'Sharp Shooter', tone: 'teal' });
+  else if (percentage >= 60) earnedBadges.push({ icon: '⚡', label: 'Rising Star', tone: 'blue' });
+  if (totalQuestions > 0 && unattempted === 0) earnedBadges.push({ icon: '✅', label: '100% Attempted', tone: 'emerald' });
+  if (timeTakenSeconds > 0 && totalQuestions > 0 && (timeTakenSeconds / totalQuestions) <= 35 && percentage >= 60) {
+    earnedBadges.push({ icon: '🚀', label: 'Speed Star', tone: 'violet' });
+  }
+  if (attempted > 0 && earnedBadges.length === 0) {
+    earnedBadges.push({ icon: '🌟', label: 'First Steps', tone: 'blue' });
+  }
 
   const examDetails = [
     { label: 'Student Name', value: studentName },
@@ -355,6 +550,16 @@ function ResultSummaryCard({ result, fallback = {}, performanceConfig = DEFAULT_
         <span className="muted result-score-caption">Marks Obtained out of Total Marks</span>
         <span className={`result-percent-pill tone-${tone}`}>{percentage}% Score</span>
       </div>
+      {earnedBadges.length > 0 && (
+        <div className="result-badges-strip" aria-label="Earned badges">
+          {earnedBadges.map(badge => (
+            <span key={badge.label} className={`result-earned-badge tone-${badge.tone}`}>
+              <span aria-hidden="true">{badge.icon}</span>
+              <span>{badge.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
 
     <div className="result-section">
@@ -2060,6 +2265,8 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
   const [exam, setExam] = useState([]);
   const [examName, setExamName] = useState('');
   const [answers, setAnswers] = useState({});
+  const [flagged, setFlagged] = useState({});
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [index, setIndex] = useState(0);
   const [minutes, setMinutes] = useState(5);
   const [seconds, setSeconds] = useState(0);
@@ -2212,7 +2419,7 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
       setActionError('');
       setMinutes(data.durationMinutes || 5);
       setSeconds(0);
-      setExam(data.questions); setAnswers({}); setIndex(0); setResult(null); setReview([]); setView('exam');
+      setExam(data.questions); setAnswers({}); setFlagged({}); setShowSubmitConfirm(false); setIndex(0); setResult(null); setReview([]); setView('exam');
       return true;
     } catch (err) {
       if (err.code === 'PREMIUM_REQUIRED') {
@@ -2358,6 +2565,8 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
     setExam([]);
     setExamName('');
     setAnswers({});
+    setFlagged({});
+    setShowSubmitConfirm(false);
     setResult(null);
     setReview([]);
     setLastTimeTaken(null);
@@ -2366,6 +2575,46 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
     deadline.current = null;
     examStartedAt.current = null;
   }
+
+  function clearGuestAnswer(targetIdx = index) {
+    setAnswers(previous => {
+      if (!(targetIdx in previous)) return previous;
+      const next = { ...previous };
+      delete next[targetIdx];
+      return next;
+    });
+  }
+
+  function toggleGuestFlag(targetIdx = index) {
+    setFlagged(previous => {
+      const next = { ...previous };
+      if (next[targetIdx]) delete next[targetIdx];
+      else next[targetIdx] = true;
+      return next;
+    });
+  }
+
+  const activeGuestQ = view === 'exam' ? exam[index] : null;
+  const guestSpeechText = activeGuestQ
+    ? `Question ${index + 1}. ${activeGuestQ.question}. ${LETTERS.map(l => (activeGuestQ.options?.[l] ? `Option ${l}: ${activeGuestQ.options[l]}` : '')).filter(Boolean).join('. ')}`
+    : '';
+  const { supported: guestSpeechSupported, speaking: guestSpeaking, toggle: toggleGuestSpeech } = useExamSpeech({
+    active: view === 'exam',
+    text: guestSpeechText
+  });
+
+  useExamKeyboardShortcuts({
+    active: view === 'exam' && Boolean(activeGuestQ),
+    blocked: showSubmitConfirm || loading,
+    questionCount: exam.length,
+    index,
+    setIndex,
+    onToggleFlag: toggleGuestFlag,
+    onSelectLetter: letter => {
+      if (!activeGuestQ?.options?.[letter]) return;
+      setAnswers(previous => ({ ...previous, [index]: nextOptionAnswerValue(previous[index], letter, activeGuestQ.questionType) }));
+    }
+  });
 
   useExamCountdown({
     active: view === 'exam',
@@ -2483,6 +2732,15 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
                 <span>QUESTION {index + 1}{exam[index].questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
                 <span>{exam[index].marks || 1} mark(s){Number(exam[index].negativeMarks) > 0 ? ` · -${exam[index].negativeMarks} neg` : ''}</span>
               </div>
+              <ExamQuestionUtilityBar
+                speechSupported={guestSpeechSupported}
+                speaking={guestSpeaking}
+                onToggleSpeech={toggleGuestSpeech}
+                isFlagged={Boolean(flagged[index])}
+                onToggleFlag={() => toggleGuestFlag(index)}
+                hasAnswer={Boolean(String(answers[index] ?? '').trim())}
+                onClearAnswer={() => clearGuestAnswer(index)}
+              />
               <h2>{exam[index].question}</h2>
               {exam[index].imageUrl && <div className="exam-question-media"><img src={exam[index].imageUrl} alt="Question visual" /></div>}
               {exam[index].diagramUrl && <div className="exam-question-media"><img src={exam[index].diagramUrl} alt="Question diagram" /></div>}
@@ -2496,14 +2754,30 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
             {error && <div className="error">{error}</div>}
             <div className="exam-controls">
               <button className="secondary" disabled={index === 0} onClick={() => setIndex(value => value - 1)}>← Previous</button>
-              <span>{Object.keys(answers).length} of {exam.length} answered</span>
+              <span>{Object.keys(answers).filter(k => Boolean(String(answers[k] ?? '').trim())).length} of {exam.length} answered</span>
               {index < exam.length - 1
                 ? <button className="primary" onClick={() => setIndex(value => value + 1)}>Next →</button>
-                : <button className="primary" disabled={loading} onClick={submitExam}>{loading ? 'Checking…' : 'Submit & see result'}</button>}
+                : <button className="primary" disabled={loading} onClick={() => setShowSubmitConfirm(true)}>{loading ? 'Checking…' : 'Submit & see result'}</button>}
             </div>
           </div>
-          <ExamQuestionPalette total={exam.length} currentIndex={index} answers={answers} onSelect={setIndex} />
+          <ExamQuestionPalette
+            total={exam.length}
+            currentIndex={index}
+            answers={answers}
+            flagged={flagged}
+            onSelect={setIndex}
+            onFinishRequest={() => setShowSubmitConfirm(true)}
+          />
         </div>
+        <ExamSubmitConfirmModal
+          open={showSubmitConfirm}
+          busy={loading}
+          total={exam.length}
+          answeredCount={Object.keys(answers).filter(k => Boolean(String(answers[k] ?? '').trim())).length}
+          flaggedCount={Object.keys(flagged).filter(k => Boolean(flagged[k])).length}
+          onClose={() => setShowSubmitConfirm(false)}
+          onConfirm={() => { setShowSubmitConfirm(false); submitExam(); }}
+        />
       </>}
 
       {view === 'practice' && <PracticeSessionView
@@ -2519,6 +2793,17 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
 
       {view === 'result' && result && <div className="guest-result">
         {result.percentage >= 80 && result.percentage <= 100 && <ConfettiCelebration />}
+        <div className="result-top-bar">
+          <button
+            type="button"
+            className="result-close-btn"
+            onClick={() => { goGuestDashboard(); onNavigate?.('practice-hub'); }}
+            aria-label="Close and go to Practice page"
+          >
+            <span aria-hidden="true">✕</span>
+            <span>Close</span>
+          </button>
+        </div>
         <div className="result-icon">✓</div>
         <div className="eyebrow">GUEST EXAM COMPLETE</div>
         <h1>{result.percentage >= 60 ? 'Nice work!' : 'Great effort!'}</h1>
@@ -2616,6 +2901,8 @@ function Landing({
   navPage = 'home',
   onSelectPage,
   practiceHubInit = { mode: 'topic', olympiad: 'all', seq: 0 },
+  prepLaunchTarget = null,
+  onOpenPrepLesson,
   onOpenMode,
   onOpenSofOlympiad,
   classes,
@@ -2721,6 +3008,7 @@ function Landing({
             if (cls) onClassChange?.(String(cls));
             onOpenMode(mode);
           }}
+          launchTarget={prepLaunchTarget}
           footerNode={landingFooterNode}
         />
       )}
@@ -2752,7 +3040,7 @@ function Landing({
           onStartGuest={item => onGuestWithTest?.(selectedClass, item?.testId || item?.subject || '')}
           onOpenHome={() => onSelectPage('home')}
           onOpenPracticeHub={() => onSelectPage('practice-hub')}
-          onOpenPrepLesson={() => onSelectPage('prep-guide')}
+          onOpenPrepLesson={onOpenPrepLesson}
           classPillsNode={classPillsNode}
           footerNode={landingFooterNode}
         />
@@ -2846,6 +3134,7 @@ function App() {
   const [showGuest, setShowGuest] = useState(() => initialRoute.current.overlay === 'guest');
   const [navPage, setNavPage] = useState(() => initialRoute.current.navPage);
   const [practiceHubInit, setPracticeHubInit] = useState({ mode: 'topic', olympiad: 'all', seq: 0 });
+  const [prepLaunchTarget, setPrepLaunchTarget] = useState({ classNumber: '', subjectId: 'maths', chapterName: '', seq: 0 });
   const [guestLaunchMeta, setGuestLaunchMeta] = useState({ classNumber: '', subject: '' });
   const [classes, setClasses] = useState([]);
   const [catalogClasses, setCatalogClasses] = useState([]);
@@ -2878,6 +3167,8 @@ function App() {
   const [examName, setExamName] = useState('');
   const [exam, setExam] = useState([]);
   const [answers, setAnswers] = useState({});
+  const [flagged, setFlagged] = useState({});
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [index, setIndex] = useState(0);
   const [minutes, setMinutes] = useState(15);
   const [seconds, setSeconds] = useState(0);
@@ -2930,7 +3221,8 @@ function App() {
 
   const remaining = minutes * 60 + seconds;
   const current = exam[index];
-  const answered = Object.keys(answers).length;
+  const answered = Object.keys(answers).filter(k => Boolean(String(answers[k] ?? '').trim())).length;
+  const flaggedCount = Object.keys(flagged).filter(k => Boolean(flagged[k])).length;
   const bookmarkedIds = new Set(bookmarks.map(item => String(item.questionId)));
 
   useEffect(() => {
@@ -3282,6 +3574,8 @@ function App() {
     setExam([]);
     setExamName('');
     setAnswers({});
+    setFlagged({});
+    setShowSubmitConfirm(false);
     setResult(null);
     setReview([]);
     setLastTimeTaken(null);
@@ -3291,6 +3585,43 @@ function App() {
     examStartedAt.current = null;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     loadSubjects();
+  }
+
+  function closeResultToPractice() {
+    goBackToDashboard();
+    setNavPage('practice-hub');
+  }
+
+  function clearStudentAnswer(targetIdx = index) {
+    setAnswers(prev => {
+      if (!(targetIdx in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetIdx];
+      return next;
+    });
+  }
+
+  function toggleStudentFlag(targetIdx = index) {
+    setFlagged(prev => {
+      const next = { ...prev };
+      if (next[targetIdx]) delete next[targetIdx];
+      else next[targetIdx] = true;
+      return next;
+    });
+  }
+
+  function openPrepLessonTarget(chapterName, subjectId = 'maths', cls = selectedClass) {
+    if (cls && String(cls) !== String(selectedClass)) {
+      selectDashboardClass(cls, { clearSubject: !student });
+    }
+    setPrepLaunchTarget(prev => ({
+      classNumber: String(cls || selectedClass || 5),
+      subjectId: subjectId || 'maths',
+      chapterName: chapterName || '',
+      seq: prev.seq + 1
+    }));
+    setNavPage('prep-guide');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function beginExam(name, targetClass = selectedClass, testId = '') {
@@ -3315,7 +3646,7 @@ function App() {
       setExamNegativeMarks(Number(data.negativeMarks || 0));
       setExamAutoSubmit(data.autoSubmit !== false);
       setAttemptId(data.attemptId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-      setSubject(name); setExamName(data.examName || `${name} Exam`); setExam(data.questions); setAnswers({}); setIndex(0); setResult(null); setReview([]);
+      setSubject(name); setExamName(data.examName || `${name} Exam`); setExam(data.questions); setAnswers({}); setFlagged({}); setShowSubmitConfirm(false); setIndex(0); setResult(null); setReview([]);
       setMinutes(data.durationMinutes || 5); setSeconds(0); setView('instructions');
     } catch (err) {
       if (err.code === 'PREMIUM_REQUIRED') {
@@ -3354,6 +3685,8 @@ function App() {
       setExamName(data.examName || `${targetSubject} Exam`);
       setExam(data.questions);
       setAnswers({});
+      setFlagged({});
+      setShowSubmitConfirm(false);
       setIndex(0);
       setResult(null);
       setReview([]);
@@ -3390,6 +3723,8 @@ function App() {
       setExamName(nextResult?.examName || item.examName || `${item.subject} Exam`);
       setExam([]);
       setAnswers({});
+      setFlagged({});
+      setShowSubmitConfirm(false);
       setResult(nextResult);
       setReview(data.review || []);
       setLastTimeTaken(nextResult?.timeTakenSeconds ?? item.timeTakenSeconds ?? null);
@@ -3460,8 +3795,30 @@ function App() {
   function logout() {
     localStorage.removeItem('examly_token');
     examStartedAt.current = null;
-    setStudent(null); setShowAuth(false); setShowPublicPlans(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setResult(null); setReview([]); setLastTimeTaken(null); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
+    setStudent(null); setShowAuth(false); setShowPublicPlans(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setFlagged({}); setShowSubmitConfirm(false); setResult(null); setReview([]); setLastTimeTaken(null); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
   }
+
+  const activeStudentQ = student && view === 'exam' ? exam[index] : null;
+  const studentSpeechText = activeStudentQ
+    ? `Question ${index + 1}. ${activeStudentQ.question}. ${LETTERS.map(l => (activeStudentQ.options?.[l] ? `Option ${l}: ${activeStudentQ.options[l]}` : '')).filter(Boolean).join('. ')}`
+    : '';
+  const { supported: studentSpeechSupported, speaking: studentSpeaking, toggle: toggleStudentSpeech } = useExamSpeech({
+    active: Boolean(student) && view === 'exam',
+    text: studentSpeechText
+  });
+
+  useExamKeyboardShortcuts({
+    active: Boolean(student) && view === 'exam' && Boolean(activeStudentQ),
+    blocked: showSubmitConfirm || submitting,
+    questionCount: exam.length,
+    index,
+    setIndex,
+    onToggleFlag: toggleStudentFlag,
+    onSelectLetter: letter => {
+      if (!activeStudentQ?.options?.[letter]) return;
+      setAnswers(prev => ({ ...prev, [index]: nextOptionAnswerValue(prev[index], letter, activeStudentQ.questionType) }));
+    }
+  });
 
   if ((classesLoading && classes.length === 0) || authChecking) return <div className="loading-screen" role="status" aria-live="polite">
     <span className="loading-spinner" aria-hidden="true" />
@@ -3579,6 +3936,8 @@ function App() {
           navPage={navPage}
           onSelectPage={page => { setNavPage(page); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
           practiceHubInit={practiceHubInit}
+          prepLaunchTarget={prepLaunchTarget}
+          onOpenPrepLesson={openPrepLessonTarget}
           onOpenMode={mode => {
             const pageMap = { topic: 'topic-practice', mock: 'mock-test', pyq: 'previous-year' };
             setNavPage(pageMap[mode] || 'practice-hub');
@@ -3705,6 +4064,7 @@ function App() {
               const pageMap = { topic: 'topic-practice', mock: 'mock-test', pyq: 'previous-year' };
               setNavPage(pageMap[mode] || 'practice-hub');
             }}
+            launchTarget={prepLaunchTarget}
             footerNode={appFooterNode}
           />
         )}
@@ -3747,7 +4107,7 @@ function App() {
             onStartTest={test => beginExam(test.subject, selectedClass, test.testId)}
             onOpenHome={() => setNavPage('home')}
             onOpenPracticeHub={() => setNavPage('practice-hub')}
-            onOpenPrepLesson={() => setNavPage('prep-guide')}
+            onOpenPrepLesson={openPrepLessonTarget}
             classPillsNode={dashboardClassPills}
             footerNode={appFooterNode}
           />
@@ -4022,6 +4382,15 @@ function App() {
               <span>QUESTION {index + 1}{current.questionType === 'multi_mcq' ? ' · MULTIPLE ANSWERS' : ''}</span>
               <span>{current.marks} mark(s){Number(current.negativeMarks) > 0 ? ` · -${current.negativeMarks} neg` : ''}</span>
             </div>
+            <ExamQuestionUtilityBar
+              speechSupported={studentSpeechSupported}
+              speaking={studentSpeaking}
+              onToggleSpeech={toggleStudentSpeech}
+              isFlagged={Boolean(flagged[index])}
+              onToggleFlag={() => toggleStudentFlag(index)}
+              hasAnswer={Boolean(String(answers[index] ?? '').trim())}
+              onClearAnswer={() => clearStudentAnswer(index)}
+            />
             <h2>{current.question}</h2>
             {current.imageUrl && <div className="exam-question-media"><img src={current.imageUrl} alt="Question visual" /></div>}
             {current.diagramUrl && <div className="exam-question-media"><img src={current.diagramUrl} alt="Question diagram" /></div>}
@@ -4030,10 +4399,32 @@ function App() {
               return <button key={letter} className={`option ${selectedHere ? 'selected' : ''}`} onClick={() => setAnswers(prev => ({ ...prev, [index]: nextOptionAnswerValue(prev[index], letter, current.questionType) }))}><span className="letter">{letter}</span><span>{current.options[letter]}</span>{selectedHere && <b>✓</b>}</button>;
             })}</div>
           </div>
-          <div className="exam-controls"><button className="secondary" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>← Previous</button><span>{answered} of {exam.length} answered</span>{index < exam.length - 1 ? <button className="primary" onClick={() => setIndex(i => i + 1)}>Next →</button> : <button className="primary" disabled={submitting} onClick={() => { if (confirm('Submit your exam?')) submitExam() }}>Submit exam</button>}</div>
+          <div className="exam-controls">
+            <button className="secondary" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>← Previous</button>
+            <span>{answered} of {exam.length} answered</span>
+            {index < exam.length - 1
+              ? <button className="primary" onClick={() => setIndex(i => i + 1)}>Next →</button>
+              : <button className="primary" disabled={submitting} onClick={() => setShowSubmitConfirm(true)}>{submitting ? 'Submitting…' : 'Submit exam'}</button>}
+          </div>
         </div>
-        <ExamQuestionPalette total={exam.length} currentIndex={index} answers={answers} onSelect={setIndex} />
+        <ExamQuestionPalette
+          total={exam.length}
+          currentIndex={index}
+          answers={answers}
+          flagged={flagged}
+          onSelect={setIndex}
+          onFinishRequest={() => setShowSubmitConfirm(true)}
+        />
       </div>
+      <ExamSubmitConfirmModal
+        open={showSubmitConfirm}
+        busy={submitting}
+        total={exam.length}
+        answeredCount={answered}
+        flaggedCount={flaggedCount}
+        onClose={() => setShowSubmitConfirm(false)}
+        onConfirm={() => { setShowSubmitConfirm(false); submitExam(); }}
+      />
       {appFooterNode}
     </section>}
 
@@ -4051,6 +4442,17 @@ function App() {
 
     {view === 'result' && result && <section className="content narrow result-content">
       {result.percentage >= 80 && result.percentage <= 100 && <ConfettiCelebration />}
+      <div className="result-top-bar">
+        <button
+          type="button"
+          className="result-close-btn"
+          onClick={closeResultToPractice}
+          aria-label="Close and go to Practice page"
+        >
+          <span aria-hidden="true">✕</span>
+          <span>Close</span>
+        </button>
+      </div>
       <div className="result-icon">✓</div><div className="eyebrow">EXAM SUBMITTED</div><h1>Well done, {student.name.split(' ')[0]}.</h1>
       <ResultSummaryCard
         result={result}

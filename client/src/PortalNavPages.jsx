@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import olympIqLogo from './assets/logo.png';
 import homeBannerBg from './assets/bg_home.png';
 import { InteractiveLessonPlayer } from './InteractiveLessonPlayer.jsx';
@@ -278,6 +278,8 @@ export function NavIcon({ name, size = 16, className = '' }) {
       return <svg {...common}><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" /></svg>;
     case 'download':
       return <svg {...common}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>;
+    case 'search':
+      return <svg {...common}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
     default:
       return <svg {...common}><circle cx="12" cy="12" r="8" /></svg>;
   }
@@ -1665,6 +1667,7 @@ export function PrepGuidePage({
   onClassChange,
   onOpenHome,
   onOpenMode,
+  launchTarget = null,
   footerNode = null
 }) {
   const availableClassNumbers = classes.length ? classes : [1, 2, 3, 4, 5];
@@ -1679,6 +1682,7 @@ export function PrepGuidePage({
   const [completedChapters, setCompletedChapters] = useState([]);
   const [customLessons, setCustomLessons] = useState([]);
   const [bandKey, setBandKey] = useState(() => (PREP_ROADMAP_BANDS[savedPrep?.bandKey] ? savedPrep.bandKey : 'middle'));
+  const lastLaunchSeqRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -1692,6 +1696,25 @@ export function PrepGuidePage({
       .catch(() => {});
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!launchTarget || !launchTarget.seq || launchTarget.seq === lastLaunchSeqRef.current) return;
+    lastLaunchSeqRef.current = launchTarget.seq;
+    const nextClass = String(launchTarget.classNumber || prepClass || availableClassNumbers[0] || '5');
+    const nextSubject = PREP_LESSON_SUBJECTS.some(s => s.id === launchTarget.subjectId) ? launchTarget.subjectId : prepSubject;
+    const targetList = getChaptersForSelection(nextClass, nextSubject, customLessons);
+    const needle = String(launchTarget.chapterName || '').trim().toLowerCase();
+    let matchIdx = targetList.findIndex(ch => ch.name.toLowerCase() === needle);
+    if (matchIdx < 0 && needle) {
+      matchIdx = targetList.findIndex(ch => ch.name.toLowerCase().includes(needle) || needle.includes(ch.name.toLowerCase()));
+    }
+    setPrepClass(nextClass);
+    setPrepSubject(nextSubject);
+    setActiveChapterIdx(Math.max(0, matchIdx));
+    onClassChange?.(nextClass);
+    setStage('player');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [launchTarget, customLessons]);
 
   useEffect(() => {
     try {
@@ -1962,16 +1985,30 @@ export function PrepGuidePage({
   );
 }
 
-function resolveBestTestForKeyword(subjects = [], keyword = '') {
-  if (!subjects.length) return null;
+function filterTestsForSubjectTab(subjects = [], subjectTab = 'maths') {
+  const tab = String(subjectTab || '').toLowerCase();
+  if (!subjects.length || !tab) return subjects;
+  return subjects.filter(item => {
+    const subj = String(item.subject || '').toLowerCase();
+    const oly = String(item.olympiad || '').toUpperCase();
+    if (tab === 'english') return subj.includes('english') || oly === 'IEO';
+    if (tab === 'science') return subj.includes('science') || oly === 'NSO';
+    if (tab === 'maths') return subj.includes('math') || oly === 'IMO';
+    return true;
+  });
+}
+
+function resolveBestTestForKeyword(subjects = [], keyword = '', subjectTab = '') {
+  const scoped = subjectTab ? filterTestsForSubjectTab(subjects, subjectTab) : subjects;
+  if (!scoped.length) return null;
   const q = String(keyword || '').toLowerCase().trim();
-  if (!q) return subjects[0];
+  if (!q) return scoped[0];
   const tokens = q.split(/[\s,&/+-]+/).filter(w => w.length > 2);
-  const direct = subjects.find(item => {
+  const direct = scoped.find(item => {
     const hay = `${item.testName || ''} ${item.chapter || ''} ${item.subject || ''} ${item.olympiad || ''}`.toLowerCase();
     return hay.includes(q) || tokens.some(t => hay.includes(t));
   });
-  return direct || subjects[0];
+  return direct || scoped[0];
 }
 
 function getBestPercentageForTest(examHistory = [], test = null, fallbackClass = '') {
@@ -2021,14 +2058,31 @@ export function TopicPracticePage({
     if (t.includes('achiever')) return 'Achievers Section';
     return 'Mathematical Reasoning';
   };
+  const difficultyOfChapter = (title, idx, total) => {
+    const t = String(title || '').toLowerCase();
+    if (/achiever|hots|olympiad|puzzle|algebra|trigonometr|mensuration|probability|electricity|magnetic|force/.test(t)) return 'hard';
+    if (/reasoning|pattern|fraction|decimal|percent|ratio|time|money|data|geometry|digestive|matter|tenses|comprehension/.test(t)) return 'medium';
+    if (idx < Math.max(2, Math.ceil(total / 3))) return 'easy';
+    if (idx >= Math.max(2, Math.floor((total * 2) / 3))) return 'hard';
+    return 'medium';
+  };
+  const difficultyLabels = { easy: 'Easy', medium: 'Medium', hard: 'Olympiad' };
+  const enrichedChapters = chapters.map((ch, idx) => ({
+    ...ch,
+    idx,
+    diff: difficultyOfChapter(ch.name, idx, chapters.length)
+  }));
+  const visibleChapters = difficulty === 'all'
+    ? enrichedChapters
+    : enrichedChapters.filter(ch => ch.diff === difficulty);
 
   function launchChapter(chapterName) {
-    const matched = resolveBestTestForKeyword(subjects, chapterName);
+    const matched = resolveBestTestForKeyword(subjects, chapterName, selectedSubjectTab);
     if (matched) {
       if (student) onStartTest?.(matched);
       else onStartGuest?.(matched);
     } else {
-      onOpenPrepLesson?.(chapterName);
+      onOpenPrepLesson?.(chapterName, selectedSubjectTab, selectedClass);
     }
   }
 
@@ -2093,18 +2147,26 @@ export function TopicPracticePage({
 
       {loading ? (
         <div className="empty is-loading"><span className="loading-spinner sm" aria-hidden="true" /><span>Loading Class {selectedClass} chapters…</span></div>
+      ) : visibleChapters.length === 0 ? (
+        <div className="empty filter-empty-state">
+          <span>No {difficultyLabels[difficulty] || ''} chapters found for Class {selectedClass}.</span>
+          <button type="button" className="portal-outline-btn tp-btn-sm" onClick={() => setDifficulty('all')}>Show All Chapters</button>
+        </div>
       ) : (
         <div className="tp-chap-grid">
-          {chapters.map((ch, idx) => {
-            const matched = resolveBestTestForKeyword(subjects, ch.name);
+          {visibleChapters.map(ch => {
+            const matched = resolveBestTestForKeyword(subjects, ch.name, selectedSubjectTab);
             const bestPct = matched ? getBestPercentageForTest(examHistory, matched, selectedClass) : null;
             return (
               <article key={ch.name} className="tp-chap-card">
                 <div className="tp-chap-top">
-                  <span className="tp-chap-num">{idx + 1}</span>
+                  <span className="tp-chap-num">{ch.idx + 1}</span>
                   <div>
                     <h3>{ch.name}</h3>
-                    <small>{sectionOfChapter(ch.name)}</small>
+                    <div className="tp-chap-submeta">
+                      <small>{sectionOfChapter(ch.name)}</small>
+                      <span className={`tp-diff-pill diff-${ch.diff}`}>{difficultyLabels[ch.diff]}</span>
+                    </div>
                   </div>
                 </div>
                 <div className="tp-chap-meter">
@@ -2120,7 +2182,7 @@ export function TopicPracticePage({
                   <button type="button" className="next-step-cta tp-btn-sm" onClick={() => launchChapter(ch.name)}>
                     {matched ? 'Practise Now →' : 'Quick Check →'}
                   </button>
-                  <button type="button" className="portal-outline-btn tp-btn-sm" onClick={() => onOpenPrepLesson?.(ch.name)}>
+                  <button type="button" className="portal-outline-btn tp-btn-sm" onClick={() => onOpenPrepLesson?.(ch.name, selectedSubjectTab, selectedClass)}>
                     🎧 Audio Lesson
                   </button>
                 </div>
@@ -2457,6 +2519,8 @@ export function PracticeHubPage({
   footerNode = null
 }) {
   const [olympiadFilter, setOlympiadFilter] = useState(initialOlympiad);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [accessFilter, setAccessFilter] = useState('all');
 
   const modes = [
     { id: 'topic', label: 'Topic Practice', sub: `${getChaptersForSelection(selectedClass || 5, 'maths').length} chapters · lessons & chapter drills`, icon: 'topic', cls: 'mode-topic' },
@@ -2464,9 +2528,18 @@ export function PracticeHubPage({
     { id: 'pyq', label: 'Previous Year Questions', sub: 'Year-wise papers (2021–2025) & HOTS sets', icon: 'pyq', cls: 'mode-pyq' }
   ];
 
-  const filtered = subjects.filter(s => (
-    olympiadFilter === 'all' || String(s.olympiad || '').toUpperCase() === olympiadFilter
-  ));
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filtered = subjects.filter(s => {
+    if (olympiadFilter !== 'all' && String(s.olympiad || '').toUpperCase() !== olympiadFilter) return false;
+    const isPrem = s.accessType === 'premium';
+    if (accessFilter === 'free' && isPrem) return false;
+    if (accessFilter === 'premium' && !isPrem) return false;
+    if (normalizedQuery) {
+      const haystack = `${s.testName || ''} ${s.subject || ''} ${s.chapter || ''} ${s.olympiad || ''}`.toLowerCase();
+      if (!haystack.includes(normalizedQuery)) return false;
+    }
+    return true;
+  });
 
   return (
     <section className="portal-subpage practice-hub-page">
@@ -2530,6 +2603,41 @@ export function PracticeHubPage({
             </span>
           </label>
         </div>
+        <div className="practice-filter-bar">
+          <div className="practice-search-wrap">
+            <span className="practice-search-ico" aria-hidden="true"><NavIcon name="search" size={14} /></span>
+            <input
+              type="search"
+              className="practice-search-input"
+              placeholder="Search test, subject or chapter…"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              aria-label="Search practice tests"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="practice-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear test search"
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <div className="practice-tier-seg" role="group" aria-label="Filter tests by plan">
+            {[['all', 'All'], ['free', 'Free'], ['premium', 'Premium']].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={accessFilter === id ? 'is-active' : ''}
+                onClick={() => setAccessFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         {classPillsNode}
 
         {loading ? (
@@ -2538,7 +2646,18 @@ export function PracticeHubPage({
             <span>Loading Class {selectedClass} practice sets…</span>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="empty" style={{ marginTop: 14 }}>No tests published for this filter yet.</div>
+          <div className="empty filter-empty-state" style={{ marginTop: 14 }}>
+            <span>No tests match this filter yet.</span>
+            {(searchQuery || accessFilter !== 'all' || olympiadFilter !== 'all') && (
+              <button
+                type="button"
+                className="portal-outline-btn tp-btn-sm"
+                onClick={() => { setSearchQuery(''); setAccessFilter('all'); setOlympiadFilter('all'); }}
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
         ) : (
           <>
             <div className="practice-catalog-bar">
