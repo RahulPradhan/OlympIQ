@@ -36,18 +36,34 @@ function playSubtleChime(type = 'step') {
 
 function StageVisual({ visualType, scene, keyFormula }) {
   const data = scene?.visualData || {};
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [scene?.imageUrl]);
+
+  const validImageUrl = !imgError && typeof scene?.imageUrl === 'string' && scene.imageUrl.trim()
+    ? scene.imageUrl.trim()
+    : '';
 
   if (scene?.quiz) {
     return (
       <div className="lesson-visual-panel is-quiz-intro">
+        {validImageUrl && (
+          <div className="lesson-stage-thumb-wrap lesson-svg-pop">
+            <img src={validImageUrl} alt={scene.title || 'Lesson illustration'} onError={() => setImgError(true)} />
+          </div>
+        )}
         <div className="lesson-badge-chip">INTERACTIVE CHECK</div>
         <p className="lesson-visual-hint">Click the correct option on the stage to test your understanding before moving on!</p>
       </div>
     );
   }
 
+  let diagramNode = null;
+
   if (visualType === 'place-value' && Array.isArray(data.digits)) {
-    return (
+    diagramNode = (
       <svg className="lesson-svg-stage" viewBox="0 0 380 185" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect x="8" y="8" width="364" height="169" rx="16" fill="rgba(255,255,255,0.06)" stroke="rgba(94,234,212,0.28)" />
         {data.digits.map((digit, i) => {
@@ -76,12 +92,10 @@ function StageVisual({ visualType, scene, keyFormula }) {
         })}
       </svg>
     );
-  }
-
-  if (visualType === 'fractions' && data.denominator) {
+  } else if (visualType === 'fractions' && data.denominator) {
     const total = Math.max(2, Number(data.denominator) || 4);
     const num = Math.min(total, Math.max(1, Number(data.numerator) || 1));
-    return (
+    diagramNode = (
       <svg className="lesson-svg-stage" viewBox="0 0 380 185" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect x="8" y="8" width="364" height="169" rx="16" fill="rgba(255,255,255,0.06)" stroke="rgba(94,234,212,0.28)" />
         {Array.from({ length: total }, (_, idx) => {
@@ -108,10 +122,8 @@ function StageVisual({ visualType, scene, keyFormula }) {
         </text>
       </svg>
     );
-  }
-
-  if (visualType === 'geometry' && data.l) {
-    return (
+  } else if (visualType === 'geometry' && data.l) {
+    diagramNode = (
       <svg className="lesson-svg-stage" viewBox="0 0 380 185" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect x="8" y="8" width="364" height="169" rx="16" fill="rgba(255,255,255,0.06)" stroke="rgba(94,234,212,0.28)" />
         <rect x="95" y="36" width={data.shape === 'square' ? 110 : 190} height="92" rx="8" fill="rgba(20,184,166,0.22)" stroke="#FBBF24" strokeWidth="2.5" strokeDasharray="6 4" className="lesson-svg-draw" />
@@ -121,11 +133,9 @@ function StageVisual({ visualType, scene, keyFormula }) {
         <text x="190" y="156" textAnchor="middle" fill="#FDE68A" fontSize="13.5" fontWeight="800">{data.label}</text>
       </svg>
     );
-  }
-
-  if (visualType === 'data' && Array.isArray(data.bars)) {
+  } else if (visualType === 'data' && Array.isArray(data.bars)) {
     const maxV = Math.max(1, ...data.bars.map(b => b.val));
-    return (
+    diagramNode = (
       <svg className="lesson-svg-stage" viewBox="0 0 380 185" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect x="8" y="8" width="364" height="169" rx="16" fill="rgba(255,255,255,0.06)" stroke="rgba(94,234,212,0.28)" />
         {data.bars.map((bar, idx) => {
@@ -143,10 +153,8 @@ function StageVisual({ visualType, scene, keyFormula }) {
         <text x="190" y="168" textAnchor="middle" fill="#FDE68A" fontSize="11" fontWeight="700">{data.key}</text>
       </svg>
     );
-  }
-
-  if (visualType === 'logic' && Array.isArray(data.seq)) {
-    return (
+  } else if (visualType === 'logic' && Array.isArray(data.seq)) {
+    diagramNode = (
       <svg className="lesson-svg-stage" viewBox="0 0 380 185" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect x="8" y="8" width="364" height="169" rx="16" fill="rgba(255,255,255,0.06)" stroke="rgba(94,234,212,0.28)" />
         {data.seq.map((token, idx) => {
@@ -162,15 +170,13 @@ function StageVisual({ visualType, scene, keyFormula }) {
         <text x="190" y="142" textAnchor="middle" fill="#99F6E4" fontSize="13" fontWeight="700">{data.rule}</text>
       </svg>
     );
-  }
-
-  if (data.left || data.billA || data.scaleLabel) {
+  } else if (data.left || data.billA || data.scaleLabel) {
     const items = [
       data.left || data.billA || data.scaleLabel,
       data.splitA || data.billB || data.valueLabel,
       data.result || data.change || data.clockTime
     ].filter(Boolean);
-    return (
+    diagramNode = (
       <svg className="lesson-svg-stage" viewBox="0 0 380 185" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect x="8" y="8" width="364" height="169" rx="16" fill="rgba(255,255,255,0.06)" stroke="rgba(94,234,212,0.28)" />
         {items.map((txt, idx) => {
@@ -187,6 +193,35 @@ function StageVisual({ visualType, scene, keyFormula }) {
     );
   }
 
+  if (validImageUrl && diagramNode) {
+    return (
+      <div className="lesson-visual-stack">
+        <div className="lesson-stage-image-card is-compact lesson-svg-pop">
+          <img src={validImageUrl} alt={scene.title || 'Lesson illustration'} onError={() => setImgError(true)} />
+        </div>
+        {diagramNode}
+      </div>
+    );
+  }
+
+  if (validImageUrl) {
+    return (
+      <div className="lesson-visual-stack">
+        <div className="lesson-stage-image-card lesson-svg-pop">
+          <img src={validImageUrl} alt={scene.title || 'Lesson illustration'} onError={() => setImgError(true)} />
+        </div>
+        {keyFormula && (
+          <div className="lesson-formula-pill">
+            <span>KEY RULE</span>
+            <strong>{keyFormula}</strong>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (diagramNode) return diagramNode;
+
   return (
     <div className="lesson-formula-card lesson-svg-pop">
       <span className="lesson-badge-chip">KEY FORMULA &amp; TAKEAWAY</span>
@@ -199,10 +234,11 @@ export function InteractiveLessonPlayer({
   classNumber = 5,
   subject = 'Mathematics',
   chapter = 'Number Sense',
+  customLessons = [],
   onSceneCompleted,
   onCompletedChapter
 }) {
-  const lesson = buildChapterLesson({ classNumber, subject, chapter });
+  const lesson = buildChapterLesson({ classNumber, subject, chapter, customLessons });
   const scenes = lesson.scenes || [];
 
   const [sceneIdx, setSceneIdx] = useState(0);

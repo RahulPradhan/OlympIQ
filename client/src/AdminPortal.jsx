@@ -3,10 +3,464 @@ import { createPortal } from 'react-dom';
 import { AdminQuestionBankTab, AdminCatalogTab, downloadWithAdminAuth } from './AdminCatalogImport.jsx';
 import { formatDateTime, formatShortDate } from './SubscriptionViews.jsx';
 import { PortalFooter } from './PortalNavPages.jsx';
+import { BUILT_IN_LESSON_IMAGES } from './lessonContent.js';
 
 function formatInr(amount) {
   const num = Number(amount || 0);
   return `₹${num.toLocaleString('en-IN')}`;
+}
+
+function makeBlankScene(index = 0) {
+  const defaultTags = ['Concept', 'Visual Rule', 'Worked Example', 'Quick Check', 'Exam Tip'];
+  return {
+    tag: defaultTags[index] || `Step ${index + 1}`,
+    title: '',
+    narration: '',
+    caption: '',
+    imageUrl: '',
+    bulletsText: '',
+    hasQuiz: false,
+    quizQuestion: '',
+    optionA: '',
+    optionB: '',
+    optionC: '',
+    optionD: '',
+    correctIndex: 0,
+    quizFeedback: ''
+  };
+}
+
+function fileToCompressedDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const maxW = 680;
+        const scale = Math.min(1, maxW / Math.max(1, img.width));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.84));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function AdminInteractiveLessonsTab({ request, adminHeaders, canWrite }) {
+  const [lessons, setLessons] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [filterClass, setFilterClass] = useState('');
+  const [filterSubject, setFilterSubject] = useState('all');
+  const [editingId, setEditingId] = useState('');
+
+  const [form, setForm] = useState({
+    classNumber: 5,
+    subject: 'Science',
+    chapter: '',
+    durationLabel: '4 min',
+    keyFormula: '',
+    published: true,
+    scenes: [makeBlankScene(0), makeBlankScene(1)]
+  });
+
+  async function loadLessons() {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await request('/admin/lessons', { headers: adminHeaders });
+      setLessons(Array.isArray(data?.lessons) ? data.lessons : []);
+    } catch (err) {
+      setError(err.message || 'Could not load interactive lessons.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadLessons();
+  }, []);
+
+  function startNewLesson() {
+    setEditingId('');
+    setNotice('');
+    setError('');
+    setForm({
+      classNumber: Number(filterClass) || 5,
+      subject: filterSubject !== 'all' ? filterSubject : 'Science',
+      chapter: '',
+      durationLabel: '4 min',
+      keyFormula: '',
+      published: true,
+      scenes: [makeBlankScene(0), makeBlankScene(1)]
+    });
+  }
+
+  function editLesson(item) {
+    setEditingId(item.lessonId);
+    setNotice('');
+    setError('');
+    setForm({
+      classNumber: Number(item.classNumber || 5),
+      subject: item.subject || 'Science',
+      chapter: item.chapter || '',
+      durationLabel: item.durationLabel || '4 min',
+      keyFormula: item.keyFormula || '',
+      published: item.published !== false,
+      scenes: (Array.isArray(item.scenes) && item.scenes.length ? item.scenes : [makeBlankScene(0)]).map((sc, i) => ({
+        tag: sc.tag || `Step ${i + 1}`,
+        title: sc.title || '',
+        narration: sc.narration || '',
+        caption: sc.caption || '',
+        imageUrl: sc.imageUrl || '',
+        bulletsText: Array.isArray(sc.bullets) ? sc.bullets.join('\n') : '',
+        hasQuiz: Boolean(sc.quiz?.question),
+        quizQuestion: sc.quiz?.question || '',
+        optionA: sc.quiz?.options?.[0] || '',
+        optionB: sc.quiz?.options?.[1] || '',
+        optionC: sc.quiz?.options?.[2] || '',
+        optionD: sc.quiz?.options?.[3] || '',
+        correctIndex: Number.isInteger(sc.quiz?.correctIndex) ? sc.quiz.correctIndex : 0,
+        quizFeedback: sc.quiz?.feedback || ''
+      }))
+    });
+  }
+
+  function updateScene(idx, patch) {
+    setForm(prev => ({
+      ...prev,
+      scenes: prev.scenes.map((sc, i) => (i === idx ? { ...sc, ...patch } : sc))
+    }));
+  }
+
+  async function handleSceneImageFile(idx, event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setError('');
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file);
+      updateScene(idx, { imageUrl: dataUrl });
+    } catch (err) {
+      setError(err.message || 'Could not load image.');
+    }
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    if (!canWrite) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const payload = {
+        classNumber: Number(form.classNumber),
+        subject: form.subject,
+        chapter: form.chapter.trim(),
+        durationLabel: form.durationLabel.trim() || '4 min',
+        keyFormula: form.keyFormula.trim(),
+        published: form.published,
+        scenes: form.scenes.map(sc => ({
+          tag: sc.tag.trim() || 'Concept',
+          title: sc.title.trim(),
+          narration: sc.narration.trim(),
+          caption: sc.caption.trim() || sc.narration.trim(),
+          imageUrl: sc.imageUrl.trim(),
+          bullets: sc.bulletsText.split(/\r?\n/).map(b => b.trim()).filter(Boolean),
+          quiz: sc.hasQuiz && sc.quizQuestion.trim() ? {
+            question: sc.quizQuestion.trim(),
+            options: [sc.optionA.trim(), sc.optionB.trim(), sc.optionC.trim(), sc.optionD.trim()],
+            correctIndex: Number(sc.correctIndex || 0),
+            feedback: sc.quizFeedback.trim()
+          } : null
+        }))
+      };
+
+      const path = editingId ? `/admin/lessons/${encodeURIComponent(editingId)}` : '/admin/lessons';
+      const method = editingId ? 'PUT' : 'POST';
+      const res = await request(path, {
+        method,
+        headers: adminHeaders,
+        body: JSON.stringify(payload)
+      });
+      setNotice(`Saved interactive lesson "${res.lesson?.chapter || payload.chapter}" (Class ${payload.classNumber} · ${payload.subject}).`);
+      if (res.lesson) editLesson(res.lesson);
+      await loadLessons();
+    } catch (err) {
+      setError(err.message || 'Could not save interactive lesson.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(lessonId, label) {
+    if (!canWrite) return;
+    setError('');
+    setNotice('');
+    try {
+      await request(`/admin/lessons/${encodeURIComponent(lessonId)}`, {
+        method: 'DELETE',
+        headers: adminHeaders
+      });
+      if (editingId === lessonId) startNewLesson();
+      setNotice(`Deleted lesson "${label}".`);
+      await loadLessons();
+    } catch (err) {
+      setError(err.message || 'Could not delete lesson.');
+    }
+  }
+
+  const visibleLessons = lessons.filter(l => {
+    if (filterClass && String(l.classNumber) !== String(filterClass)) return false;
+    if (filterSubject !== 'all' && String(l.subject || '').toLowerCase() !== filterSubject.toLowerCase()) return false;
+    return true;
+  });
+
+  return (
+    <div className="admin-pane-stack">
+      <div className="admin-section-toolbar">
+        <div>
+          <h2>Interactive Audio &amp; Visual Lessons Editor</h2>
+          <p className="muted small">Create class-specific chapters with voiceover narration, storybook images, and mini-quizzes—no code needed.</p>
+        </div>
+        {canWrite && (
+          <button type="button" className="primary" onClick={startNewLesson}>+ New Interactive Lesson</button>
+        )}
+      </div>
+
+      {error && <div className="error">{error}</div>}
+      {notice && <div className="notice-banner">{notice}</div>}
+
+      <div className="admin-pane-grid admin-lessons-layout">
+        <div className="admin-side-form">
+          <div className="admin-table-head-bar">
+            <h3>Saved Custom Lessons ({visibleLessons.length})</h3>
+          </div>
+          <div className="admin-mini-filters">
+            <select value={filterClass} onChange={e => setFilterClass(e.target.value)}>
+              <option value="">All Classes</option>
+              {Array.from({ length: 12 }, (_, i) => i + 1).map(c => <option key={c} value={c}>Class {c}</option>)}
+            </select>
+            <select value={filterSubject} onChange={e => setFilterSubject(e.target.value)}>
+              <option value="all">All Subjects</option>
+              <option value="Mathematics">Mathematics</option>
+              <option value="Science">Science</option>
+              <option value="English">English</option>
+            </select>
+          </div>
+          <div className="admin-students-mini">
+            {loading ? (
+              <p className="muted small">Loading lessons…</p>
+            ) : visibleLessons.length === 0 ? (
+              <p className="muted small">No custom lessons created yet. Use the editor to add your first class-specific lesson!</p>
+            ) : visibleLessons.map(item => (
+              <div key={item.lessonId} className={`admin-lesson-list-item${editingId === item.lessonId ? ' is-selected' : ''}`}>
+                <button type="button" className="admin-lesson-list-btn" onClick={() => editLesson(item)}>
+                  <strong>Class {item.classNumber} · {item.subject}</strong>
+                  <span>{item.chapter}</span>
+                  <small>{item.scenes?.length || 0} scenes · {item.published ? 'Published' : 'Draft'}</small>
+                </button>
+                {canWrite && (
+                  <button
+                    type="button"
+                    className="secondary admin-head-link-btn"
+                    onClick={() => handleDelete(item.lessonId, item.chapter)}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <form className="admin-side-form admin-lesson-editor-form" onSubmit={handleSave}>
+          <div className="admin-table-head-bar">
+            <h3>{editingId ? 'Edit Interactive Lesson' : 'Create Interactive Lesson'}</h3>
+            {editingId && <span className="status-pill status-captured">Editing Saved Lesson</span>}
+          </div>
+
+          <div className="admin-lesson-meta-grid">
+            <label>
+              Class
+              <select value={form.classNumber} onChange={e => setForm(f => ({ ...f, classNumber: Number(e.target.value) }))}>
+                {Array.from({ length: 12 }, (_, i) => i + 1).map(c => <option key={c} value={c}>Class {c}</option>)}
+              </select>
+            </label>
+            <label>
+              Subject
+              <select value={form.subject} onChange={e => setForm(f => ({ ...f, subject: e.target.value }))}>
+                <option value="Mathematics">Mathematics</option>
+                <option value="Science">Science</option>
+                <option value="English">English</option>
+              </select>
+            </label>
+            <label>
+              Duration Label
+              <input value={form.durationLabel} onChange={e => setForm(f => ({ ...f, durationLabel: e.target.value }))} placeholder="e.g. 4 min" />
+            </label>
+          </div>
+
+          <label>
+            Chapter Name (shown in Prep Guide playlist)
+            <input value={form.chapter} onChange={e => setForm(f => ({ ...f, chapter: e.target.value }))} placeholder="e.g. Photosynthesis & Plant Food" required />
+          </label>
+
+          <label>
+            Key Formula / Golden Takeaway
+            <input value={form.keyFormula} onChange={e => setForm(f => ({ ...f, keyFormula: e.target.value }))} placeholder="e.g. Sunlight + Water + CO₂ → Food + Oxygen" />
+          </label>
+
+          <label className="checkbox-row">
+            <input type="checkbox" checked={form.published} onChange={e => setForm(f => ({ ...f, published: e.target.checked }))} />
+            <span>Published (visible immediately in Preparation Guide)</span>
+          </label>
+
+          <div className="admin-lesson-scenes-head">
+            <strong>Lesson Scenes ({form.scenes.length})</strong>
+            <button type="button" className="secondary admin-head-link-btn" onClick={() => setForm(f => ({ ...f, scenes: [...f.scenes, makeBlankScene(f.scenes.length)] }))}>
+              + Add Scene
+            </button>
+          </div>
+
+          <div className="admin-lesson-scenes-list">
+            {form.scenes.map((sc, idx) => (
+              <div key={idx} className="admin-lesson-scene-box">
+                <div className="admin-lesson-scene-top">
+                  <strong>Scene {idx + 1}</strong>
+                  {form.scenes.length > 1 && (
+                    <button
+                      type="button"
+                      className="secondary admin-head-link-btn"
+                      onClick={() => setForm(f => ({ ...f, scenes: f.scenes.filter((_, i) => i !== idx) }))}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+
+                <div className="admin-lesson-meta-grid">
+                  <label>
+                    Step Tag
+                    <input value={sc.tag} onChange={e => updateScene(idx, { tag: e.target.value })} placeholder="Concept / Visual Rule / Quick Check" />
+                  </label>
+                  <label className="admin-lesson-col-span-2">
+                    Scene Title
+                    <input value={sc.title} onChange={e => updateScene(idx, { title: e.target.value })} placeholder="e.g. How Leaves Cook Food" required />
+                  </label>
+                </div>
+
+                <label>
+                  Voiceover Narration (read aloud in Audio Lesson)
+                  <textarea rows={2} value={sc.narration} onChange={e => updateScene(idx, { narration: e.target.value })} placeholder="Friendly spoken explanation for students…" required />
+                </label>
+
+                <label>
+                  Screen Caption Summary
+                  <input value={sc.caption} onChange={e => updateScene(idx, { caption: e.target.value })} placeholder="Short highlighted takeaway on screen" />
+                </label>
+
+                <label>
+                  Bullet Points (one per line, optional)
+                  <textarea rows={2} value={sc.bulletsText} onChange={e => updateScene(idx, { bulletsText: e.target.value })} placeholder={'Point 1\nPoint 2'} />
+                </label>
+
+                <div className="admin-lesson-img-picker">
+                  <label>
+                    Scene Illustration Image URL (or pick / upload below)
+                    <input value={sc.imageUrl} onChange={e => updateScene(idx, { imageUrl: e.target.value })} placeholder="/lessons/science-nature.jpg or https://..." />
+                  </label>
+                  <div className="admin-lesson-img-tools">
+                    <div className="admin-lesson-builtin-chips">
+                      {BUILT_IN_LESSON_IMAGES.map(preset => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`admin-lesson-preset-btn${sc.imageUrl === preset.url ? ' is-active' : ''}`}
+                          onClick={() => updateScene(idx, { imageUrl: preset.url })}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                      {sc.imageUrl && (
+                        <button type="button" className="admin-lesson-preset-btn" onClick={() => updateScene(idx, { imageUrl: '' })}>
+                          Clear Image
+                        </button>
+                      )}
+                    </div>
+                    <label className="admin-upload-inline-btn">
+                      <span>Upload Image…</span>
+                      <input type="file" accept="image/*" onChange={e => handleSceneImageFile(idx, e)} />
+                    </label>
+                  </div>
+                  {sc.imageUrl && (
+                    <div className="admin-lesson-img-preview">
+                      <img src={sc.imageUrl} alt={`Scene ${idx + 1} preview`} />
+                    </div>
+                  )}
+                </div>
+
+                <label className="checkbox-row">
+                  <input type="checkbox" checked={sc.hasQuiz} onChange={e => updateScene(idx, { hasQuiz: e.target.checked })} />
+                  <span>Include Interactive Mini-Quiz in this scene</span>
+                </label>
+
+                {sc.hasQuiz && (
+                  <div className="admin-lesson-quiz-fields">
+                    <label>
+                      Quiz Question
+                      <input value={sc.quizQuestion} onChange={e => updateScene(idx, { quizQuestion: e.target.value })} placeholder="Question shown on stage" />
+                    </label>
+                    <div className="admin-lesson-quiz-opts">
+                      <label>Option A<input value={sc.optionA} onChange={e => updateScene(idx, { optionA: e.target.value })} /></label>
+                      <label>Option B<input value={sc.optionB} onChange={e => updateScene(idx, { optionB: e.target.value })} /></label>
+                      <label>Option C<input value={sc.optionC} onChange={e => updateScene(idx, { optionC: e.target.value })} /></label>
+                      <label>Option D<input value={sc.optionD} onChange={e => updateScene(idx, { optionD: e.target.value })} /></label>
+                    </div>
+                    <div className="admin-lesson-meta-grid">
+                      <label>
+                        Correct Answer
+                        <select value={sc.correctIndex} onChange={e => updateScene(idx, { correctIndex: Number(e.target.value) })}>
+                          <option value={0}>Option A</option>
+                          <option value={1}>Option B</option>
+                          <option value={2}>Option C</option>
+                          <option value={3}>Option D</option>
+                        </select>
+                      </label>
+                      <label className="admin-lesson-col-span-2">
+                        Explanation Feedback
+                        <input value={sc.quizFeedback} onChange={e => updateScene(idx, { quizFeedback: e.target.value })} placeholder="Why that answer is correct!" />
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="modal-actions">
+            {editingId && (
+              <button type="button" className="secondary" onClick={startNewLesson}>Cancel Edit</button>
+            )}
+            <button type="submit" className="primary" disabled={!canWrite || saving}>
+              {saving ? 'Saving Lesson…' : editingId ? 'Update Interactive Lesson' : 'Save Interactive Lesson'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }
 
 function MockTestBuilderTab({ request, adminHeaders, catalog, canWrite, onChanged }) {
@@ -1008,6 +1462,7 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
     ['dashboard', 'Overview Dashboard', 'dashboard:read'],
     ['questions', 'Question Bank', 'questions:read'],
     ['catalog', 'Classes & Olympiads', 'catalog:read'],
+    ['lessons', 'Interactive Lessons', 'catalog:read'],
     ['tests', 'Mock Test Builder', 'tests:read'],
     ['students', 'Students & Results', 'results:read'],
     ['roles', 'Roles & Audit', '*']
@@ -1278,6 +1733,14 @@ export function AdminPortal({ apiBase, request, theme, onToggleTheme, onBack, in
               catalog={catalog}
               canWrite={hasPerm('catalog:write')}
               onRefresh={refreshAll}
+            />
+          )}
+
+          {tab === 'lessons' && (
+            <AdminInteractiveLessonsTab
+              request={request}
+              adminHeaders={adminHeaders}
+              canWrite={hasPerm('catalog:write')}
             />
           )}
 

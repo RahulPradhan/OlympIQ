@@ -283,6 +283,47 @@ export function NavIcon({ name, size = 16, className = '' }) {
   }
 }
 
+let deferredPwaPrompt = null;
+const pwaListeners = new Set();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+    pwaListeners.forEach(fn => fn(e));
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredPwaPrompt = null;
+    pwaListeners.forEach(fn => fn(null));
+  });
+}
+
+function usePwaInstall() {
+  const [promptEvent, setPromptEvent] = useState(deferredPwaPrompt);
+
+  useEffect(() => {
+    pwaListeners.add(setPromptEvent);
+    setPromptEvent(deferredPwaPrompt);
+    return () => { pwaListeners.delete(setPromptEvent); };
+  }, []);
+
+  async function install() {
+    if (!deferredPwaPrompt) return false;
+    try {
+      await deferredPwaPrompt.prompt();
+      const choice = await deferredPwaPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        deferredPwaPrompt = null;
+        pwaListeners.forEach(fn => fn(null));
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  return [Boolean(promptEvent), install];
+}
+
 export function PortalTopNav({
   activePage = 'home',
   onSelectPage,
@@ -299,36 +340,15 @@ export function PortalTopNav({
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [installPrompt, setInstallPrompt] = useState(null);
+  const [canInstallApp, promptInstallApp] = usePwaInstall();
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [student?.avatarUrl]);
 
-  useEffect(() => {
-    function handleBeforeInstall(e) {
-      e.preventDefault();
-      setInstallPrompt(e);
-    }
-    function handleAppInstalled() {
-      setInstallPrompt(null);
-    }
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleAppInstalled);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
-  }, []);
-
   async function triggerInstallApp() {
-    if (!installPrompt) return;
     setMobileMenuOpen(false);
-    try {
-      await installPrompt.prompt();
-      const choice = await installPrompt.userChoice;
-      if (choice?.outcome === 'accepted') setInstallPrompt(null);
-    } catch {}
+    await promptInstallApp();
   }
 
   function pickPage(pageId) {
@@ -370,12 +390,6 @@ export function PortalTopNav({
         </nav>
 
         <div className="portal-nav-right">
-          {installPrompt && (
-            <button type="button" className="portal-ghost-pill hide-compact" onClick={triggerInstallApp} title="Install OlympIQ App">
-              <NavIcon name="download" size={14} />
-              <span>Install</span>
-            </button>
-          )}
           {onOpenGuest && !student && (
             <button type="button" className="portal-ghost-pill hide-compact" onClick={() => { setMobileMenuOpen(false); onOpenGuest(); }}>
               <NavIcon name="mock" size={14} />
@@ -464,7 +478,7 @@ export function PortalTopNav({
                 <span>{subscription?.isPremium ? 'Premium Plan' : 'Plans'}</span>
               </button>
             )}
-            {installPrompt && (
+            {canInstallApp && (
               <button type="button" className="portal-nav-link" onClick={triggerInstallApp}>
                 <NavIcon name="download" size={16} />
                 <span>Install App</span>
@@ -554,6 +568,8 @@ export function HomeHeroBanner({
   secondaryLabel = 'Try Instant Guest Exam →',
   onSecondary
 }) {
+  const [canInstallApp, promptInstallApp] = usePwaInstall();
+
   return (
     <div className="home-hero-banner">
       <img src={homeBannerBg} alt="Students studying happily together at a sunlit desk" className="home-hero-banner-img" />
@@ -569,6 +585,20 @@ export function HomeHeroBanner({
           {onSecondary && (
             <button type="button" className="home-banner-ghost" onClick={onSecondary}>
               {secondaryLabel}
+            </button>
+          )}
+          {canInstallApp && (
+            <button
+              type="button"
+              className="home-banner-install-btn"
+              onClick={promptInstallApp}
+              title="Install OlympIQ App on your device"
+            >
+              <span className="home-install-ico" aria-hidden="true">
+                <NavIcon name="download" size={14} />
+              </span>
+              <span>Install App</span>
+              <span className="home-install-tag">FREE</span>
             </button>
           )}
         </div>
@@ -1647,7 +1677,21 @@ export function PrepGuidePage({
   const [stage, setStage] = useState(() => (savedPrep?.stage === 'player' ? 'player' : 'select'));
   const [activeChapterIdx, setActiveChapterIdx] = useState(() => (Number.isInteger(savedPrep?.activeChapterIdx) ? Math.max(0, savedPrep.activeChapterIdx) : 0));
   const [completedChapters, setCompletedChapters] = useState([]);
+  const [customLessons, setCustomLessons] = useState([]);
   const [bandKey, setBandKey] = useState(() => (PREP_ROADMAP_BANDS[savedPrep?.bandKey] ? savedPrep.bandKey : 'middle'));
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/lessons')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (active && Array.isArray(data?.lessons)) {
+          setCustomLessons(data.lessons);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     try {
@@ -1663,7 +1707,7 @@ export function PrepGuidePage({
 
   const activeBand = PREP_ROADMAP_BANDS[bandKey];
   const subjectMeta = PREP_LESSON_SUBJECTS.find(s => s.id === prepSubject) || PREP_LESSON_SUBJECTS[0];
-  const chapters = getChaptersForSelection(prepClass, prepSubject);
+  const chapters = getChaptersForSelection(prepClass, prepSubject, customLessons);
   const currentIdx = Math.min(activeChapterIdx, Math.max(0, chapters.length - 1));
   const currentChapter = chapters[currentIdx] || chapters[0];
   const prevChapter = currentIdx > 0 ? chapters[currentIdx - 1] : null;
@@ -1671,7 +1715,7 @@ export function PrepGuidePage({
 
   const lessonAvailability = availableClassNumbers.map(clsNum => ({
     classNumber: Number(clsNum),
-    count: getChaptersForSelection(clsNum, prepSubject).length
+    count: getChaptersForSelection(clsNum, prepSubject, customLessons).length
   }));
 
   function openPlayerFor(clsNum = prepClass, subjId = prepSubject, idx = 0) {
@@ -1724,6 +1768,7 @@ export function PrepGuidePage({
               classNumber={prepClass}
               subject={subjectMeta.label}
               chapter={currentChapter.name}
+              customLessons={customLessons}
               onCompletedChapter={markCompleted}
             />
 
@@ -2756,6 +2801,7 @@ export function PortalFooter({
   onOpenAdminSubscriptions,
   onOpenAdminPortal
 }) {
+  const [canInstallApp, promptInstallApp] = usePwaInstall();
   const exploreLinks = [
     { id: 'home', label: 'Home' },
     { id: 'about', label: 'About' },
@@ -2836,7 +2882,15 @@ export function PortalFooter({
       </div>
 
       <div className="portal-footer-bottom">
-        <span>© 2026 OlympIQ. All rights reserved.</span>
+        <div className="portal-footer-bottom-lead">
+          <span>© 2026 OlympIQ. All rights reserved.</span>
+          {canInstallApp && (
+            <button type="button" className="portal-footer-install-btn" onClick={promptInstallApp}>
+              <NavIcon name="download" size={13} />
+              <span>Install App</span>
+            </button>
+          )}
+        </div>
         <div className="portal-footer-bottom-links">
           {onOpenAdminPortal && <button type="button" className="footer-admin-link" onClick={onOpenAdminPortal}>Admin Console</button>}
           {onOpenAdmin && <button type="button" className="footer-admin-link" onClick={onOpenAdmin}>Admin Settings</button>}

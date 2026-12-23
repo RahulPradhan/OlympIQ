@@ -1200,6 +1200,19 @@ app.get('/api/me', auth, (req,res) => {
     subscription
   });
 });
+app.get('/api/lessons', (req, res) => {
+  try {
+    const lessons = adminStore.listInteractiveLessons({
+      classNumber: req.query.class,
+      subject: req.query.subject,
+      publishedOnly: true
+    });
+    res.json({ lessons });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not load interactive lessons.' });
+  }
+});
+
 app.get('/api/classes', (req,res) => {
   try {
     const catalog = adminStore.getCatalogOverview();
@@ -2580,6 +2593,48 @@ app.delete('/api/admin/chapters/:chapterId', requireAdminAuth('catalog:write'), 
     res.json({ catalog });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Could not delete chapter.' });
+  }
+});
+
+app.get('/api/admin/lessons', requireAdminAuth('catalog:read'), (req, res) => {
+  try {
+    const lessons = adminStore.listInteractiveLessons({
+      classNumber: req.query.class,
+      subject: req.query.subject,
+      publishedOnly: false
+    });
+    res.json({ lessons });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not load interactive lessons.' });
+  }
+});
+
+app.post('/api/admin/lessons', requireAdminAuth('catalog:write'), (req, res) => {
+  try {
+    const lesson = adminStore.saveInteractiveLesson(req.body || {}, { actorId: req.admin.adminId });
+    res.status(201).json({ lesson });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not create interactive lesson.' });
+  }
+});
+
+app.put('/api/admin/lessons/:lessonId', requireAdminAuth('catalog:write'), (req, res) => {
+  try {
+    const lessonId = decodeURIComponent(req.params.lessonId || '').trim();
+    const lesson = adminStore.saveInteractiveLesson(req.body || {}, { lessonId, actorId: req.admin.adminId });
+    res.json({ lesson });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not update interactive lesson.' });
+  }
+});
+
+app.delete('/api/admin/lessons/:lessonId', requireAdminAuth('catalog:write'), (req, res) => {
+  try {
+    const lessonId = decodeURIComponent(req.params.lessonId || '').trim();
+    const out = adminStore.deleteInteractiveLesson(lessonId, req.admin.adminId);
+    res.json(out);
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not delete interactive lesson.' });
   }
 });
 

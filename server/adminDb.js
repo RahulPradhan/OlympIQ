@@ -527,6 +527,29 @@ export function createAdminStore(subscriptionStore) {
     );
   }
 
+  runMigration(
+    '004',
+    'interactive_lessons_editor',
+    `
+    CREATE TABLE IF NOT EXISTS interactive_lessons (
+      lesson_id TEXT PRIMARY KEY,
+      class_number INTEGER NOT NULL CHECK (class_number BETWEEN 1 AND 12),
+      subject TEXT NOT NULL,
+      chapter TEXT NOT NULL,
+      duration_label TEXT NOT NULL DEFAULT '4 min',
+      key_formula TEXT NOT NULL DEFAULT '',
+      visual_type TEXT NOT NULL DEFAULT 'formula',
+      scenes_json TEXT NOT NULL,
+      published INTEGER NOT NULL DEFAULT 1 CHECK (published IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(class_number, subject, chapter)
+    );
+    CREATE INDEX IF NOT EXISTS idx_interactive_lessons_cls_subj
+      ON interactive_lessons(class_number, subject, published);
+    `
+  );
+
   // Upgrade starter brand labels cleanly for existing databases
   try {
     db.exec(`
@@ -2329,6 +2352,203 @@ export function createAdminStore(subscriptionStore) {
     };
   }
 
+  function normalizeInteractiveLessonPayload(raw = {}) {
+    const classNumber = parseClassValue(raw.classNumber ?? raw.class);
+    if (!classNumber) throw new Error('Class must be between 1 and 12.');
+    const rawSubj = String(raw.subject || 'Mathematics').trim();
+    const subjectLower = rawSubj.toLowerCase();
+    const subject = subjectLower.includes('sci')
+      ? 'Science'
+      : subjectLower.includes('eng')
+        ? 'English'
+        : rawSubj || 'Mathematics';
+    const chapter = String(raw.chapter || '').trim();
+    if (!chapter) throw new Error('Chapter title is required.');
+    const durationLabel = String(raw.durationLabel || '').trim() || '4 min';
+    const keyFormula = String(raw.keyFormula || '').trim();
+    const visualType = String(raw.visualType || (subject === 'Science' ? 'science' : subject === 'English' ? 'english' : 'formula')).trim();
+    const published = raw.published === false || Number(raw.published) === 0 ? 0 : 1;
+
+    const rawScenes = Array.isArray(raw.scenes) ? raw.scenes : [];
+    if (!rawScenes.length) throw new Error('Add at least one lesson scene.');
+    if (rawScenes.length > 12) throw new Error('A lesson can have at most 12 scenes.');
+
+    const scenes = rawScenes.map((sc, idx) => {
+      const tag = String(sc?.tag || `Step ${idx + 1}`).trim() || `Step ${idx + 1}`;
+      const title = String(sc?.title || '').trim();
+      const narration = String(sc?.narration || '').trim();
+      const caption = String(sc?.caption || '').trim() || narration;
+      const imageUrl = String(sc?.imageUrl || '').trim();
+      if (!title) throw new Error(`Scene ${idx + 1}: title is required.`);
+      if (!narration) throw new Error(`Scene ${idx + 1}: narration text is required.`);
+
+      const bullets = Array.isArray(sc?.bullets)
+        ? sc.bullets.map(b => String(b || '').trim()).filter(Boolean).slice(0, 8)
+        : String(sc?.bullets || '').split(/\r?\n/).map(b => b.trim()).filter(Boolean).slice(0, 8);
+
+      let quiz = null;
+      if (sc?.quiz && String(sc.quiz.question || '').trim()) {
+        const opts = Array.isArray(sc.quiz.options)
+          ? sc.quiz.options.map(o => String(o || '').trim())
+          : [];
+        if (opts.length !== 4 || opts.some(o => !o)) {
+          throw new Error(`Scene ${idx + 1} Mini-Quiz: provide all 4 answer options (A–D).`);
+        }
+        const correctIndex = Number(sc.quiz.correctIndex);
+        if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex > 3) {
+          throw new Error(`Scene ${idx + 1} Mini-Quiz: choose the correct option (A–D).`);
+        }
+        quiz = {
+          question: String(sc.quiz.question).trim(),
+          options: opts,
+          correctIndex,
+          feedback: String(sc.quiz.feedback || '').trim() || `Option ${['A', 'B', 'C', 'D'][correctIndex]} is correct!`
+        };
+      }
+
+      return {
+        tag,
+        title,
+        narration,
+        caption,
+        ...(imageUrl ? { imageUrl } : {}),
+        ...(bullets.length ? { bullets } : {}),
+        ...(quiz ? { quiz } : {})
+      };
+    });
+
+    return {
+      classNumber,
+      subject,
+      chapter,
+      durationLabel,
+      keyFormula,
+      visualType,
+      published,
+      scenes
+    };
+  }
+
+  function mapInteractiveLessonRow(row) {
+    if (!row) return null;
+    return {
+      lessonId: row.lesson_id,
+      classNumber: Number(row.class_number),
+      subject: row.subject,
+      chapter: row.chapter,
+      durationLabel: row.duration_label || '4 min',
+      keyFormula: row.key_formula || '',
+      visualType: row.visual_type || 'formula',
+      scenes: safeJsonParse(row.scenes_json, []),
+      published: Boolean(row.published),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  function listInteractiveLessons({ classNumber, subject, publishedOnly = false } = {}) {
+    const where = [];
+    const params = [];
+    const parsedClass = classNumber ? parseClassValue(classNumber) : null;
+    if (parsedClass) {
+      where.push('class_number = ?');
+      params.push(parsedClass);
+    }
+    if (subject && String(subject).trim() && String(subject).trim().toLowerCase() !== 'all') {
+      where.push('LOWER(subject) = ?');
+      params.push(String(subject).trim().toLowerCase());
+    }
+    if (publishedOnly) {
+      where.push('published = 1');
+    }
+    const sql = `
+      SELECT * FROM interactive_lessons
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY class_number ASC, subject ASC, updated_at DESC
+    `;
+    return db.prepare(sql).all(...params).map(mapInteractiveLessonRow);
+  }
+
+  function saveInteractiveLesson(raw = {}, { lessonId = '', actorId = 'admin' } = {}) {
+    const data = normalizeInteractiveLessonPayload(raw);
+    const now = new Date().toISOString();
+    const existingById = lessonId
+      ? db.prepare('SELECT lesson_id FROM interactive_lessons WHERE lesson_id = ?').get(String(lessonId).trim())
+      : null;
+    const existingByTuple = db.prepare(
+      'SELECT lesson_id FROM interactive_lessons WHERE class_number = ? AND LOWER(subject) = ? AND LOWER(chapter) = ?'
+    ).get(data.classNumber, data.subject.toLowerCase(), data.chapter.toLowerCase());
+
+    const targetId = existingById?.lesson_id || existingByTuple?.lesson_id || `lesson-${slugify(data.subject)}-${data.classNumber}-${slugify(data.chapter)}-${crypto.randomBytes(2).toString('hex')}`;
+
+    withTransaction(() => {
+      if (existingById || existingByTuple) {
+        db.prepare(`
+          UPDATE interactive_lessons
+          SET class_number = ?, subject = ?, chapter = ?, duration_label = ?, key_formula = ?, visual_type = ?, scenes_json = ?, published = ?, updated_at = ?
+          WHERE lesson_id = ?
+        `).run(
+          data.classNumber,
+          data.subject,
+          data.chapter,
+          data.durationLabel,
+          data.keyFormula,
+          data.visualType,
+          JSON.stringify(data.scenes),
+          data.published,
+          now,
+          targetId
+        );
+      } else {
+        db.prepare(`
+          INSERT INTO interactive_lessons
+            (lesson_id, class_number, subject, chapter, duration_label, key_formula, visual_type, scenes_json, published, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          targetId,
+          data.classNumber,
+          data.subject,
+          data.chapter,
+          data.durationLabel,
+          data.keyFormula,
+          data.visualType,
+          JSON.stringify(data.scenes),
+          data.published,
+          now,
+          now
+        );
+      }
+      logAudit('admin', actorId, 'save_interactive_lesson', '', {
+        lessonId: targetId,
+        classNumber: data.classNumber,
+        subject: data.subject,
+        chapter: data.chapter,
+        sceneCount: data.scenes.length
+      });
+    });
+
+    return mapInteractiveLessonRow(
+      db.prepare('SELECT * FROM interactive_lessons WHERE lesson_id = ?').get(targetId)
+    );
+  }
+
+  function deleteInteractiveLesson(lessonId, actorId = 'admin') {
+    const cleanId = String(lessonId || '').trim();
+    if (!cleanId) throw new Error('Lesson ID is required.');
+    const existing = db.prepare('SELECT * FROM interactive_lessons WHERE lesson_id = ?').get(cleanId);
+    if (!existing) throw new Error('Interactive lesson not found.');
+    withTransaction(() => {
+      db.prepare('DELETE FROM interactive_lessons WHERE lesson_id = ?').run(cleanId);
+      logAudit('admin', actorId, 'delete_interactive_lesson', '', {
+        lessonId: cleanId,
+        classNumber: existing.class_number,
+        subject: existing.subject,
+        chapter: existing.chapter
+      });
+    });
+    return { deleted: true, lessonId: cleanId };
+  }
+
   return {
     bootstrapFromLegacyQuestions,
     bootstrapFromWorkbookRows,
@@ -2364,6 +2584,9 @@ export function createAdminStore(subscriptionStore) {
     recordSubmittedAttempt,
     listAdminResults,
     getAdminStudentProfile,
+    listInteractiveLessons,
+    saveInteractiveLesson,
+    deleteInteractiveLesson,
     parseClassValue
   };
 }
