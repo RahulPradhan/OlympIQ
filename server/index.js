@@ -561,6 +561,11 @@ function syncQuestionBankWorkbooksInDir(targetDir, { force = false } = {}) {
 }
 
 try {
+  if (DATA !== DEFAULT_DATA && fs.existsSync(path.join(DEFAULT_DATA, 'questions.xlsx'))) {
+    fs.copyFileSync(path.join(DEFAULT_DATA, 'questions.xlsx'), path.join(DATA, 'questions.xlsx'));
+  }
+} catch {}
+try {
   const starterQuestions = fs.existsSync(QUESTIONS_FILE) ? readQuestions() : [];
   adminStore.bootstrapFromLegacyQuestions(starterQuestions);
 } catch {}
@@ -572,6 +577,9 @@ try {
   adminStore.bootstrapLegacyResults(starterResults, readJsonObjectFile(ATTEMPT_REVIEWS_FILE));
 } catch {}
 syncTestsCatalog();
+if (tursoSync.enabled && tursoSync.hasDirty()) {
+  try { await tursoSync.flush(); } catch {}
+}
 function auth(req,res,next) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i,'');
   const userId = sessions.get(token);

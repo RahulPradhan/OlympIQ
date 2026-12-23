@@ -11,8 +11,7 @@ export const TURSO_SYNC_FILES = [
   'attempt-reviews.json',
   'performance-config.json',
   'accounts.xlsx',
-  'results.xlsx',
-  'questions.xlsx'
+  'results.xlsx'
 ];
 
 const STUDENT_SESSIONS_KEY = '_student_sessions.json';
