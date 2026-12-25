@@ -9629,6 +9629,7 @@ html[data-theme="dark"] .pdf-photo-optin.is-checked {
 
 .action-loader-box.is-branded-pdf {
   width: min(390px, calc(100vw - 32px));
+  min-width: 0;
   padding: 22px 22px;
   border-radius: 22px;
   border: 1.5px solid rgba(13, 148, 136, .35);
@@ -9687,12 +9688,22 @@ html[data-theme="dark"] .pdf-photo-optin.is-checked {
 }
 
 .pdf-loader-brand {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: .06em;
   text-transform: uppercase;
   line-height: 1;
   margin-bottom: 2px;
+}
+
+.action-loader-box.is-branded-pdf .pdf-loader-brand strong,
+.action-loader-box.is-branded-pdf .pdf-loader-brand span {
+  display: inline;
+  margin: 0;
+  font-size: 12px;
 }
 
 .pdf-loader-brand strong {
