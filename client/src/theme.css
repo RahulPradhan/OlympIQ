@@ -9569,6 +9569,56 @@ html[data-theme="dark"] .result-close-btn:hover {
   color: #ffffff;
 }
 
+.review-practice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pdf-photo-optin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 42, 60, .18);
+  background: rgba(248, 252, 255, .92);
+  color: #1e3f54;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+
+.pdf-photo-optin input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #0d9488;
+  cursor: pointer;
+}
+
+.pdf-photo-optin.is-checked {
+  border-color: rgba(13, 148, 136, .48);
+  background: #ecfdf5;
+  color: #0f766e;
+}
+
+html[data-theme="dark"] .pdf-photo-optin {
+  background: rgba(18, 43, 58, .9);
+  border-color: rgba(118, 213, 229, .24);
+  color: #cfe8f2;
+}
+
+html[data-theme="dark"] .pdf-photo-optin.is-checked {
+  background: rgba(20, 184, 166, .2);
+  border-color: rgba(45, 212, 191, .5);
+  color: #7ee8db;
+}
+
 @media (max-width: 640px) {
   .exam-shortcut-hint {
     display: none;

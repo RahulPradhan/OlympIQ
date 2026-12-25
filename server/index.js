@@ -1211,6 +1211,49 @@ app.get('/api/me', auth, (req,res) => {
     subscription
   });
 });
+
+app.get('/api/me/avatar', auth, async (req, res) => {
+  try {
+    const rawUrl = String(req.student?.avatarUrl || '').trim();
+    if (!rawUrl) return res.status(404).json({ error: 'No profile photo found.' });
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return res.status(400).json({ error: 'Invalid profile photo URL.' });
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return res.status(400).json({ error: 'Unsupported avatar URL protocol.' });
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost'
+      || host === '0.0.0.0'
+      || host === '::1'
+      || /^127\./.test(host)
+      || /^10\./.test(host)
+      || /^192\.168\./.test(host)
+      || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return res.status(403).json({ error: 'Forbidden avatar host.' });
+    }
+    const imgRes = await fetch(parsed.toString(), { signal: AbortSignal.timeout(8000) });
+    if (!imgRes.ok) return res.status(502).json({ error: 'Could not fetch profile photo.' });
+    const contentType = String(imgRes.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      return res.status(415).json({ error: 'Avatar URL did not return an image.' });
+    }
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (!buf.length || buf.length > 2 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Profile photo exceeds allowed size.' });
+    }
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(buf);
+  } catch (err) {
+    res.status(502).json({ error: err?.message || 'Could not load profile photo.' });
+  }
+});
 app.get('/api/lessons', (req, res) => {
   try {
     const lessons = adminStore.listInteractiveLessons({

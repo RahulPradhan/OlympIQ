@@ -1167,6 +1167,9 @@ function ReviewPracticeActions({
   bookmarkCount,
   downloadingPdf,
   loadingPractice,
+  canIncludePhoto = false,
+  includePhotoInPdf = false,
+  onToggleIncludePhoto,
   onDownloadPdf,
   onRetake,
   onReviewAll,
@@ -1183,6 +1186,16 @@ function ReviewPracticeActions({
         <div className="eyebrow">REVIEW AND PRACTICE</div>
         <h3>Choose your next step</h3>
       </div>
+      {canIncludePhoto && (
+        <label className={`pdf-photo-optin${includePhotoInPdf ? ' is-checked' : ''}`}>
+          <input
+            type="checkbox"
+            checked={includePhotoInPdf}
+            onChange={e => onToggleIncludePhoto?.(e.target.checked)}
+          />
+          <span>Include my photo in Result PDF</span>
+        </label>
+      )}
     </div>
     <div className="review-practice-primary-row">
       <button type="button" className="primary retake-btn" onClick={onRetake}>↻ Retake Test</button>
@@ -1207,7 +1220,7 @@ function ReviewPracticeActions({
   </section>;
 }
 
-async function runResultPdfDownload({ result, review, fallback, performanceConfig, setBusy, setNotice, setError }) {
+async function runResultPdfDownload({ result, review, fallback, performanceConfig, studentAvatar = null, setBusy, setNotice, setError }) {
   if (!result) return;
   setBusy(true);
   setNotice('');
@@ -1222,7 +1235,8 @@ async function runResultPdfDownload({ result, review, fallback, performanceConfi
         performanceMessage: resolvedPerf.message,
         ...fallback
       },
-      logoUrl: olympIqLogo
+      logoUrl: olympIqLogo,
+      studentAvatar
     });
     if (outcome.method === 'download') {
       setNotice(`Result PDF downloaded (${outcome.fileName}).`);
@@ -3157,6 +3171,7 @@ function App() {
   const [actionNotice, setActionNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [includePhotoInPdf, setIncludePhotoInPdf] = useState(false);
   const [practiceLoading, setPracticeLoading] = useState(false);
   const [view, setView] = useState(() => {
     const token = localStorage.getItem('examly_token');
@@ -3550,10 +3565,19 @@ function App() {
   }
 
   function triggerStudentPdf() {
+    const authToken = localStorage.getItem('examly_token') || '';
     runResultPdfDownload({
       result,
       review,
       performanceConfig,
+      studentAvatar: includePhotoInPdf && student?.avatarUrl
+        ? {
+            enabled: true,
+            avatarUrl: student.avatarUrl,
+            avatarProxyUrl: `${API}/me/avatar`,
+            authToken
+          }
+        : null,
       fallback: {
         studentName: student?.name || 'Student',
         examName,
@@ -3795,7 +3819,7 @@ function App() {
   function logout() {
     localStorage.removeItem('examly_token');
     examStartedAt.current = null;
-    setStudent(null); setShowAuth(false); setShowPublicPlans(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setFlagged({}); setShowSubmitConfirm(false); setResult(null); setReview([]); setLastTimeTaken(null); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
+    setStudent(null); setShowAuth(false); setShowPublicPlans(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setFlagged({}); setShowSubmitConfirm(false); setResult(null); setReview([]); setLastTimeTaken(null); setIncludePhotoInPdf(false); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
   }
 
   const activeStudentQ = student && view === 'exam' ? exam[index] : null;
@@ -4471,6 +4495,9 @@ function App() {
         bookmarkCount={bookmarks.length}
         downloadingPdf={downloadingPdf}
         loadingPractice={practiceLoading}
+        canIncludePhoto={Boolean(student?.avatarUrl)}
+        includePhotoInPdf={includePhotoInPdf}
+        onToggleIncludePhoto={setIncludePhotoInPdf}
         onDownloadPdf={triggerStudentPdf}
         onRetake={() => { setRetakeError(''); setRetakeTarget({ examName, subject, classNumber: selectedClass }); }}
         onReviewAll={handleReviewAllAnswers}

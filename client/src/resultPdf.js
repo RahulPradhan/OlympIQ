@@ -54,6 +54,94 @@ export function preloadLogoDataUrl(logoUrl) {
   return cachedLogoPromise;
 }
 
+function renderBlobOrImageToRoundedPng(source) {
+  return new Promise(resolve => {
+    if (typeof document === 'undefined' || !source) {
+      resolve(null);
+      return;
+    }
+    const finalizeFromImg = (img, cleanup) => {
+      try {
+        const size = 192;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          cleanup?.();
+          resolve(null);
+          return;
+        }
+        const radius = 26;
+        ctx.beginPath();
+        ctx.moveTo(radius, 0);
+        ctx.lineTo(size - radius, 0);
+        ctx.quadraticCurveTo(size, 0, size, radius);
+        ctx.lineTo(size, size - radius);
+        ctx.quadraticCurveTo(size, size, size - radius, size);
+        ctx.lineTo(radius, size);
+        ctx.quadraticCurveTo(0, size, 0, size - radius);
+        ctx.lineTo(0, radius);
+        ctx.quadraticCurveTo(0, 0, radius, 0);
+        ctx.closePath();
+        ctx.clip();
+
+        const natW = img.naturalWidth || img.width || size;
+        const natH = img.naturalHeight || img.height || size;
+        const scale = Math.max(size / natW, size / natH);
+        const drawW = natW * scale;
+        const drawH = natH * scale;
+        const dx = (size - drawW) / 2;
+        const dy = (size - drawH) / 2;
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+        const out = canvas.toDataURL('image/png');
+        cleanup?.();
+        resolve(out);
+      } catch {
+        cleanup?.();
+        resolve(null);
+      }
+    };
+
+    const img = new Image();
+    if (typeof source === 'string') {
+      img.crossOrigin = 'anonymous';
+      img.onload = () => finalizeFromImg(img);
+      img.onerror = () => resolve(null);
+      img.src = source;
+      return;
+    }
+    const objUrl = URL.createObjectURL(source);
+    img.onload = () => finalizeFromImg(img, () => URL.revokeObjectURL(objUrl));
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    };
+    img.src = objUrl;
+  });
+}
+
+async function loadStudentAvatarDataUrl(studentAvatar) {
+  if (!studentAvatar?.enabled || typeof window === 'undefined') return null;
+  const { avatarProxyUrl, authToken, avatarUrl } = studentAvatar;
+  if (avatarProxyUrl && authToken) {
+    try {
+      const res = await fetch(avatarProxyUrl, {
+        headers: { Authorization: `Bearer ${authToken}` }
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const encoded = await renderBlobOrImageToRoundedPng(blob);
+        if (encoded) return encoded;
+      }
+    } catch {}
+  }
+  if (avatarUrl) {
+    return renderBlobOrImageToRoundedPng(avatarUrl);
+  }
+  return null;
+}
+
 function buildSafeFileName(studentName, examName) {
   const base = `${studentName || 'Student'}-${examName || 'Result'}`
     .toLowerCase()
@@ -99,7 +187,7 @@ function statusPalette(status) {
 /**
  * Generates a jsPDF document instance for the given exam result and question-wise review.
  */
-export function buildResultPdfDocument({ result, review = [], fallback = {}, logoDataUrl = cachedLogoDataUrl }) {
+export function buildResultPdfDocument({ result, review = [], fallback = {}, logoDataUrl = cachedLogoDataUrl, studentPhotoDataUrl = null }) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4', compress: true });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -179,7 +267,9 @@ export function buildResultPdfDocument({ result, review = [], fallback = {}, log
   doc.setDrawColor(205, 229, 236);
   doc.roundedRect(margin, y, contentWidth, metaBoxHeight, 8, 8, 'FD');
 
-  const colW = (contentWidth - 28) / 2;
+  const photoSize = studentPhotoDataUrl ? 72 : 0;
+  const textAreaWidth = studentPhotoDataUrl ? (contentWidth - 28 - photoSize - 16) : (contentWidth - 28);
+  const colW = (textAreaWidth - 10) / 2;
   metaRows.forEach((row, rIdx) => {
     const rowY = y + 18 + rIdx * 28;
     // Left pair
@@ -203,6 +293,17 @@ export function buildResultPdfDocument({ result, review = [], fallback = {}, log
     doc.setTextColor(30, 53, 69);
     doc.text(doc.splitTextToSize(row[3], colW - 8)[0] || '-', rightX, rowY + 13);
   });
+
+  if (studentPhotoDataUrl) {
+    const photoX = margin + contentWidth - 14 - photoSize;
+    const photoY = y + (metaBoxHeight - photoSize) / 2;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(180, 218, 228);
+    doc.roundedRect(photoX - 3, photoY - 3, photoSize + 6, photoSize + 6, 10, 10, 'FD');
+    try {
+      doc.addImage(studentPhotoDataUrl, 'PNG', photoX, photoY, photoSize, photoSize);
+    } catch {}
+  }
 
   y += metaBoxHeight + 14;
 
@@ -424,9 +525,12 @@ export function buildResultPdfDocument({ result, review = [], fallback = {}, log
 /**
  * Generates and triggers a PDF download compatible with desktop and mobile browsers (Android Chrome & iOS Safari).
  */
-export async function downloadResultPdf({ result, review = [], fallback = {}, logoUrl }) {
-  const logoDataUrl = cachedLogoDataUrl || (logoUrl ? await preloadLogoDataUrl(logoUrl) : null);
-  const { doc, fileName } = buildResultPdfDocument({ result, review, fallback, logoDataUrl });
+export async function downloadResultPdf({ result, review = [], fallback = {}, logoUrl, studentAvatar = null }) {
+  const [logoDataUrl, studentPhotoDataUrl] = await Promise.all([
+    cachedLogoDataUrl ? Promise.resolve(cachedLogoDataUrl) : (logoUrl ? preloadLogoDataUrl(logoUrl) : Promise.resolve(null)),
+    loadStudentAvatarDataUrl(studentAvatar)
+  ]);
+  const { doc, fileName } = buildResultPdfDocument({ result, review, fallback, logoDataUrl, studentPhotoDataUrl });
   const blob = doc.output('blob');
 
   const isIos = typeof navigator !== 'undefined' && (
