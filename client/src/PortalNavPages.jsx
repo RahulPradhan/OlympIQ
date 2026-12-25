@@ -343,10 +343,29 @@ export function PortalTopNav({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [canInstallApp, promptInstallApp] = usePwaInstall();
+  const headerRef = useRef(null);
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [student?.avatarUrl]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const handleOutside = event => {
+      if (headerRef.current && event.target instanceof Node && !headerRef.current.contains(event.target)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const handleKey = event => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [mobileMenuOpen]);
 
   async function triggerInstallApp() {
     setMobileMenuOpen(false);
@@ -358,8 +377,10 @@ export function PortalTopNav({
     onSelectPage?.(pageId);
   }
 
+  const effectiveHeaderHidden = headerHidden && !mobileMenuOpen;
+
   return (
-    <header className={`portal-navbar${headerScrolled ? ' landing-header-scrolled' : ''}${headerHidden ? ' header-hidden' : ''}`}>
+    <header ref={headerRef} className={`portal-navbar${headerScrolled ? ' landing-header-scrolled' : ''}${effectiveHeaderHidden ? ' header-hidden' : ''}${mobileMenuOpen ? ' menu-open' : ''}`}>
       <div className="portal-navbar-inner">
         <button
           type="button"
@@ -453,17 +474,22 @@ export function PortalTopNav({
       {mobileMenuOpen && (
         <div className="portal-mobile-drawer">
           <div className="portal-mobile-grid">
-            {PORTAL_NAV_ITEMS.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                className={`portal-nav-link ${activePage === item.id ? 'is-active' : ''}`}
-                onClick={() => pickPage(item.id)}
-              >
-                <NavIcon name={item.icon} size={16} />
-                <span>{item.label}</span>
-              </button>
-            ))}
+            {PORTAL_NAV_ITEMS.map(item => {
+              const isNavActive = activePage === item.id || (
+                item.id === 'practice-hub' && ['topic-practice', 'mock-test', 'previous-year'].includes(activePage)
+              );
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`portal-nav-link ${isNavActive ? 'is-active' : ''}`}
+                  onClick={() => pickPage(item.id)}
+                >
+                  <NavIcon name={item.icon} size={16} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
             {onOpenGuest && !student && (
               <button type="button" className="portal-nav-link" onClick={() => { setMobileMenuOpen(false); onOpenGuest(); }}>
                 <NavIcon name="mock" size={16} />
