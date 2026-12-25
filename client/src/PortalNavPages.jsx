@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import olympIqLogo from './assets/logo.png';
 import homeBannerBg from './assets/bg_home.png';
 import { InteractiveLessonPlayer } from './InteractiveLessonPlayer.jsx';
@@ -287,6 +288,7 @@ export function NavIcon({ name, size = 16, className = '' }) {
 
 let deferredPwaPrompt = null;
 const pwaListeners = new Set();
+const installGuideListeners = new Set();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', e => {
@@ -300,8 +302,16 @@ if (typeof window !== 'undefined') {
   });
 }
 
+function openInstallGuideModal() {
+  installGuideListeners.forEach(fn => fn(true));
+}
+
 function usePwaInstall() {
   const [promptEvent, setPromptEvent] = useState(deferredPwaPrompt);
+  const isStandalone = typeof window !== 'undefined' && (
+    window.matchMedia?.('(display-mode: standalone)').matches
+    || window.navigator?.standalone === true
+  );
 
   useEffect(() => {
     pwaListeners.add(setPromptEvent);
@@ -310,7 +320,10 @@ function usePwaInstall() {
   }, []);
 
   async function install() {
-    if (!deferredPwaPrompt) return false;
+    if (!deferredPwaPrompt) {
+      openInstallGuideModal();
+      return false;
+    }
     try {
       await deferredPwaPrompt.prompt();
       const choice = await deferredPwaPrompt.userChoice;
@@ -323,7 +336,61 @@ function usePwaInstall() {
     return false;
   }
 
-  return [Boolean(promptEvent), install];
+  return [Boolean(promptEvent), install, isStandalone];
+}
+
+function InstallAppGuideModal() {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    installGuideListeners.add(setOpen);
+    return () => { installGuideListeners.delete(setOpen); };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = e => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  if (!open) return null;
+  const isIos = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const modalNode = (
+    <div className="modal-backdrop" role="presentation" onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}>
+      <div className="modal-card install-guide-modal" role="dialog" aria-modal="true" aria-labelledby="install-guide-title">
+        <div className="install-guide-head">
+          <img src={olympIqLogo} alt="OlympIQ" />
+          <div>
+            <div className="eyebrow">OLYMPIQ MOBILE APP</div>
+            <h3 id="install-guide-title">Install OlympIQ on your phone</h3>
+          </div>
+          <button type="button" className="icon-close-btn" onClick={() => setOpen(false)} aria-label="Close install guide">✕</button>
+        </div>
+        <p className="muted small" style={{ margin: '8px 0 14px' }}>
+          Get instant full-screen access from your home screen with offline practice support.
+        </p>
+        <ol className="install-guide-steps">
+          {isIos ? (
+            <>
+              <li>Tap the <strong>Share (↑)</strong> icon at the bottom of Safari.</li>
+              <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+            </>
+          ) : (
+            <>
+              <li>Tap your browser menu <strong>(⋮)</strong> at the top-right corner of Chrome.</li>
+              <li>Select <strong>Install app</strong> (or <strong>Add to Home screen</strong>) and tap <strong>Install</strong>.</li>
+            </>
+          )}
+        </ol>
+        <button type="button" className="primary" style={{ width: '100%', marginTop: 14 }} onClick={() => setOpen(false)}>
+          Got it
+        </button>
+      </div>
+    </div>
+  );
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 }
 
 export function PortalTopNav({
@@ -343,7 +410,7 @@ export function PortalTopNav({
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [canInstallApp, promptInstallApp] = usePwaInstall();
+  const [canInstallApp, promptInstallApp, isStandaloneApp] = usePwaInstall();
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -515,16 +582,21 @@ export function PortalTopNav({
                 <span>{subscription?.isPremium ? 'Premium Plan' : 'Plans'}</span>
               </button>
             )}
-            {canInstallApp && (
-              <button type="button" className="portal-nav-link" onClick={triggerInstallApp}>
+            {!isStandaloneApp && (
+              <button
+                type="button"
+                className={`portal-nav-link portal-mobile-install-link${canInstallApp ? '' : ' mobile-only-install'}`}
+                onClick={triggerInstallApp}
+              >
                 <NavIcon name="download" size={16} />
-                <span>Install App</span>
+                <span>Install Mobile App</span>
               </button>
             )}
           </div>
         </div>
       )}
       </header>
+      <InstallAppGuideModal />
     </>
   );
 }
@@ -606,7 +678,7 @@ export function HomeHeroBanner({
   secondaryLabel = 'Try Instant Guest Exam →',
   onSecondary
 }) {
-  const [canInstallApp, promptInstallApp] = usePwaInstall();
+  const [canInstallApp, promptInstallApp, isStandaloneApp] = usePwaInstall();
 
   return (
     <div className="home-hero-banner">
@@ -625,17 +697,17 @@ export function HomeHeroBanner({
               {secondaryLabel}
             </button>
           )}
-          {canInstallApp && (
+          {!isStandaloneApp && (
             <button
               type="button"
-              className="home-banner-install-btn"
+              className={`home-banner-install-btn home-banner-mobile-install${canInstallApp ? '' : ' mobile-only-install'}`}
               onClick={promptInstallApp}
               title="Install OlympIQ App on your device"
             >
               <span className="home-install-ico" aria-hidden="true">
                 <NavIcon name="download" size={14} />
               </span>
-              <span>Install App</span>
+              <span>Install Mobile App</span>
               <span className="home-install-tag">FREE</span>
             </button>
           )}
@@ -2956,7 +3028,7 @@ export function PortalFooter({
   onOpenAdminSubscriptions,
   onOpenAdminPortal
 }) {
-  const [canInstallApp, promptInstallApp] = usePwaInstall();
+  const [canInstallApp, promptInstallApp, isStandaloneApp] = usePwaInstall();
   const exploreLinks = [
     { id: 'home', label: 'Home' },
     { id: 'about', label: 'About' },
@@ -3039,10 +3111,14 @@ export function PortalFooter({
       <div className="portal-footer-bottom">
         <div className="portal-footer-bottom-lead">
           <span>© 2026 OlympIQ. All rights reserved.</span>
-          {canInstallApp && (
-            <button type="button" className="portal-footer-install-btn" onClick={promptInstallApp}>
+          {!isStandaloneApp && (
+            <button
+              type="button"
+              className={`portal-footer-install-btn portal-footer-mobile-install${canInstallApp ? '' : ' mobile-only-install'}`}
+              onClick={promptInstallApp}
+            >
               <NavIcon name="download" size={13} />
-              <span>Install App</span>
+              <span>Install Mobile App</span>
             </button>
           )}
         </div>
