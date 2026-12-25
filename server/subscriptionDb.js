@@ -274,6 +274,25 @@ export function createSubscriptionStore(dataDir) {
     `
   );
 
+  runMigration(
+    '002_student_feedback',
+    'Student ratings and feedback table',
+    `
+    CREATE TABLE IF NOT EXISTS student_feedback (
+      feedback_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      student_name TEXT NOT NULL,
+      student_email TEXT NOT NULL DEFAULT '',
+      rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      category TEXT NOT NULL DEFAULT 'general',
+      message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_student_feedback_user ON student_feedback(user_id, created_at);
+    `
+  );
+
   // Seed default plans idempotently if missing
   const nowIso = new Date().toISOString();
   const insertSeedPlan = db.prepare(`
@@ -1234,6 +1253,58 @@ export function createSubscriptionStore(dataDir) {
     }));
   }
 
+  function saveStudentFeedback({ userId, studentName, studentEmail = '', rating, category = 'general', message = '' }) {
+    const cleanRating = Math.round(Number(rating));
+    if (!Number.isInteger(cleanRating) || cleanRating < 1 || cleanRating > 5) {
+      throw new Error('Please choose a rating between 1 and 5 stars.');
+    }
+    const cleanMessage = String(message || '').trim().slice(0, 1000);
+    const cleanCategory = String(category || 'general').trim().slice(0, 48) || 'general';
+    const feedbackId = `fb-${crypto.randomUUID().slice(0, 12)}`;
+    const createdAt = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO student_feedback
+        (feedback_id, user_id, student_name, student_email, rating, category, message, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      feedbackId,
+      String(userId),
+      String(studentName || 'Student').trim(),
+      String(studentEmail || '').trim().toLowerCase(),
+      cleanRating,
+      cleanCategory,
+      cleanMessage,
+      createdAt
+    );
+    return {
+      feedbackId,
+      userId: String(userId),
+      studentName: String(studentName || 'Student').trim(),
+      studentEmail: String(studentEmail || '').trim().toLowerCase(),
+      rating: cleanRating,
+      category: cleanCategory,
+      message: cleanMessage,
+      createdAt
+    };
+  }
+
+  function listStudentFeedback({ userId = '', limit = 25 } = {}) {
+    const max = Math.max(1, Math.min(100, Number(limit) || 25));
+    const rows = userId
+      ? db.prepare('SELECT * FROM student_feedback WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').all(String(userId), max)
+      : db.prepare('SELECT * FROM student_feedback ORDER BY created_at DESC LIMIT ?').all(max);
+    return rows.map(r => ({
+      feedbackId: r.feedback_id,
+      userId: r.user_id,
+      studentName: r.student_name,
+      studentEmail: r.student_email,
+      rating: Number(r.rating),
+      category: r.category,
+      message: r.message,
+      createdAt: r.created_at
+    }));
+  }
+
   return {
     db,
     dbPath,
@@ -1241,6 +1312,8 @@ export function createSubscriptionStore(dataDir) {
     withTransaction,
     syncUser,
     syncUsersFromList,
+    saveStudentFeedback,
+    listStudentFeedback,
     listPlans,
     getPlanById,
     createOrUpdatePlan,

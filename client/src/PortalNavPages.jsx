@@ -333,6 +333,7 @@ export function PortalTopNav({
   subscription = null,
   onLogin,
   onLogout,
+  onOpenAccount = null,
   onOpenPlans,
   onOpenGuest,
   theme,
@@ -434,18 +435,26 @@ export function PortalTopNav({
           </button>
           {student ? (
             <div className="portal-student-cluster">
-              {student.avatarUrl && !avatarFailed ? (
-                <span className="portal-avatar has-photo" title={student.name}>
-                  <img
-                    src={student.avatarUrl}
-                    alt={student.name || 'Student avatar'}
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarFailed(true)}
-                  />
-                </span>
-              ) : (
-                <span className="portal-avatar" title={student.name}>{student.name?.[0]?.toUpperCase() || 'S'}</span>
-              )}
+              <button
+                type="button"
+                className="portal-avatar-btn"
+                onClick={() => { setMobileMenuOpen(false); onOpenAccount?.(); }}
+                aria-label="Open My Account"
+                title="My Account"
+              >
+                {student.avatarUrl && !avatarFailed ? (
+                  <span className="portal-avatar has-photo">
+                    <img
+                      src={student.avatarUrl}
+                      alt={student.name || 'Student avatar'}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)}
+                    />
+                  </span>
+                ) : (
+                  <span className="portal-avatar">{student.name?.[0]?.toUpperCase() || 'S'}</span>
+                )}
+              </button>
               <button type="button" className="portal-login-cta is-logout" onClick={onLogout}>Logout</button>
             </div>
           ) : (
@@ -484,6 +493,12 @@ export function PortalTopNav({
                 </button>
               );
             })}
+            {student && onOpenAccount && (
+              <button type="button" className="portal-nav-link" onClick={() => { setMobileMenuOpen(false); onOpenAccount(); }}>
+                <NavIcon name="parent" size={16} />
+                <span>My Account</span>
+              </button>
+            )}
             {onOpenGuest && !student && (
               <button type="button" className="portal-nav-link" onClick={() => { setMobileMenuOpen(false); onOpenGuest(); }}>
                 <NavIcon name="mock" size={16} />

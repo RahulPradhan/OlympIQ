@@ -943,7 +943,7 @@ app.post('/api/auth/register', (req,res) => {
   }
   const token = crypto.randomBytes(32).toString('hex'); sessions.set(token, student.id);
   subscriptionStore.syncUser(student);
-  res.json({ token, student:{ id:student.id, name:student.name, email:student.email, mobile:student.mobile } });
+  res.json({ token, student: toPublicStudentPayload(student) });
 });
 async function verifyGoogleCredentials({ credential, accessToken }) {
   const expectedClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
@@ -1105,14 +1105,7 @@ app.post('/api/auth/google', async (req, res) => {
     subscriptionStore.syncUser(student);
     return res.json({
       token,
-      student: {
-        id: student.id,
-        name: student.name,
-        email: student.email,
-        mobile: student.mobile || '',
-        authProvider: student.authProvider || 'google',
-        avatarUrl: student.avatarUrl || ''
-      }
+      student: toPublicStudentPayload(student)
     });
   } catch (e) {
     return res.status(e.status || 500).json({ error: e.message || 'Could not sign in with Google.' });
@@ -1139,7 +1132,7 @@ app.post('/api/auth/login', (req,res) => {
   }
   const token = crypto.randomBytes(32).toString('hex'); sessions.set(token, student.id);
   subscriptionStore.syncUser(student);
-  res.json({ token, student:{ id:student.id, name:student.name, email:student.email, mobile:student.mobile } });
+  res.json({ token, student: toPublicStudentPayload(student) });
 });
 app.post('/api/auth/otp/send', async (req,res) => {
   const mobile = normalizeMobile(req.body?.mobile);
@@ -1194,22 +1187,165 @@ app.post('/api/auth/otp/verify', (req,res) => {
   const token = crypto.randomBytes(32).toString('hex');
   sessions.set(token, student.id);
   subscriptionStore.syncUser(student);
-  res.json({ token, student:{ id:student.id, name:student.name, email:student.email, mobile:student.mobile } });
+  res.json({ token, student: toPublicStudentPayload(student) });
 });
+
+function toPublicStudentPayload(student) {
+  if (!student) return null;
+  return {
+    id: student.id,
+    name: student.name,
+    email: student.email,
+    mobile: student.mobile || '',
+    authProvider: student.authProvider || 'local',
+    avatarUrl: student.avatarUrl || '',
+    preferredClass: student.preferredClass || '',
+    school: student.school || '',
+    city: student.city || '',
+    hasPassword: Boolean(student.passwordHash),
+    registeredAt: student.registeredAt || ''
+  };
+}
+
 app.get('/api/me', auth, (req,res) => {
   subscriptionStore.syncUser(req.student);
   const subscription = subscriptionStore.getUserSubscriptionSummary(req.student.id);
   res.json({
-    student:{
-      id:req.student.id,
-      name:req.student.name,
-      email:req.student.email,
-      mobile:req.student.mobile || '',
-      authProvider:req.student.authProvider || 'local',
-      avatarUrl:req.student.avatarUrl || ''
-    },
+    student: toPublicStudentPayload(req.student),
     subscription
   });
+});
+
+app.put('/api/me/profile', auth, (req, res) => {
+  try {
+    const cleanName = String(req.body?.name ?? '').trim();
+    if (!cleanName || cleanName.length < 2) {
+      return res.status(400).json({ error: 'Please enter a valid full name (at least 2 characters).' });
+    }
+    const rawClass = String(req.body?.preferredClass ?? '').trim();
+    const parsedClass = rawClass ? parseClass(rawClass) : null;
+    if (rawClass && parsedClass === null) {
+      return res.status(400).json({ error: 'Preferred class must be between 1 and 12.' });
+    }
+    const cleanSchool = String(req.body?.school ?? '').trim().slice(0, 120);
+    const cleanCity = String(req.body?.city ?? '').trim().slice(0, 80);
+
+    const users = readUsers();
+    const idx = users.findIndex(u => u.id === req.student.id);
+    if (idx < 0) return res.status(404).json({ error: 'Student account not found.' });
+
+    users[idx] = {
+      ...users[idx],
+      name: cleanName.slice(0, 80),
+      preferredClass: parsedClass ? String(parsedClass) : '',
+      school: cleanSchool,
+      city: cleanCity,
+      updatedAt: new Date().toISOString()
+    };
+    writeUsers(users);
+    subscriptionStore.syncUser(users[idx]);
+    return res.json({ student: toPublicStudentPayload(users[idx]) });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Could not update profile.' });
+  }
+});
+
+app.put('/api/me/contact', auth, (req, res) => {
+  try {
+    const nextEmail = String(req.body?.email ?? '').trim().toLowerCase();
+    const rawMobile = String(req.body?.mobile ?? '').trim();
+    const nextMobile = rawMobile ? normalizeMobile(rawMobile) : '';
+    const currentPassword = String(req.body?.currentPassword ?? '');
+
+    if (!nextEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (rawMobile && !nextMobile) {
+      return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+    }
+
+    const users = readUsers();
+    const idx = users.findIndex(u => u.id === req.student.id);
+    if (idx < 0) return res.status(404).json({ error: 'Student account not found.' });
+    const existing = users[idx];
+    const emailChanged = nextEmail !== String(existing.email || '').toLowerCase();
+
+    if (emailChanged && existing.passwordHash && !verifyPassword(currentPassword, existing.passwordHash)) {
+      return res.status(401).json({ error: 'Please enter your current password to change your email ID.' });
+    }
+    if (users.some(u => u.id !== existing.id && String(u.email || '').toLowerCase() === nextEmail)) {
+      return res.status(409).json({ error: 'This email address is already linked to another account.' });
+    }
+    if (nextMobile && users.some(u => u.id !== existing.id && normalizeMobile(u.mobile) === nextMobile)) {
+      return res.status(409).json({ error: 'This mobile number is already linked to another account.' });
+    }
+
+    users[idx] = {
+      ...existing,
+      email: nextEmail,
+      mobile: nextMobile,
+      updatedAt: new Date().toISOString()
+    };
+    writeUsers(users);
+    subscriptionStore.syncUser(users[idx]);
+    return res.json({ student: toPublicStudentPayload(users[idx]) });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Could not update contact details.' });
+  }
+});
+
+app.put('/api/me/password', auth, (req, res) => {
+  try {
+    const currentPassword = String(req.body?.currentPassword ?? '');
+    const newPassword = String(req.body?.newPassword ?? '');
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+
+    const users = readUsers();
+    const idx = users.findIndex(u => u.id === req.student.id);
+    if (idx < 0) return res.status(404).json({ error: 'Student account not found.' });
+    const existing = users[idx];
+
+    if (existing.passwordHash && !verifyPassword(currentPassword, existing.passwordHash)) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+
+    users[idx] = {
+      ...existing,
+      passwordHash: hashPassword(newPassword),
+      updatedAt: new Date().toISOString()
+    };
+    writeUsers(users);
+    return res.json({ ok: true, student: toPublicStudentPayload(users[idx]) });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Could not update password.' });
+  }
+});
+
+app.get('/api/me/feedback', auth, (req, res) => {
+  try {
+    const items = subscriptionStore.listStudentFeedback({ userId: req.student.id, limit: 15 });
+    res.json({ feedback: items });
+  } catch (err) {
+    res.status(500).json({ error: err?.message || 'Could not load feedback history.' });
+  }
+});
+
+app.post('/api/me/feedback', auth, (req, res) => {
+  try {
+    const saved = subscriptionStore.saveStudentFeedback({
+      userId: req.student.id,
+      studentName: req.student.name,
+      studentEmail: req.student.email,
+      rating: req.body?.rating,
+      category: req.body?.category,
+      message: req.body?.message
+    });
+    res.status(201).json({ ok: true, feedback: saved });
+  } catch (err) {
+    res.status(400).json({ error: err?.message || 'Could not save feedback.' });
+  }
 });
 
 app.get('/api/me/avatar', auth, async (req, res) => {

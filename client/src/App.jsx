@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './dashboard.css';
 import pencilFlight from './assets/flying-pencil-kids-transparent.webp';
 import pencilFlightLight from './assets/flying-pencil-kids-light.webp';
@@ -12,6 +13,7 @@ import {
   AdminSubscriptionModal
 } from './SubscriptionViews.jsx';
 import { AdminPortal } from './AdminPortal.jsx';
+import { AccountDrawer } from './AccountDrawer.jsx';
 import {
   PortalTopNav,
   ScrollTopFab,
@@ -259,8 +261,8 @@ function DataLoaderCard({ title = 'Loading…', subtitle = 'Please wait while we
 
 function ActionLoaderOverlay({ open, title = 'Loading…', subtitle = 'Please wait a moment…', branded = false }) {
   if (!open) return null;
-  if (branded) {
-    return <div className="action-loader-overlay is-branded" role="status" aria-live="assertive" aria-busy="true">
+  const node = branded ? (
+    <div className="action-loader-overlay is-branded" role="status" aria-live="assertive" aria-busy="true">
       <div className="action-loader-box is-branded-pdf">
         <div className="pdf-loader-emblem" aria-hidden="true">
           <span className="pdf-loader-ring" />
@@ -274,17 +276,20 @@ function ActionLoaderOverlay({ open, title = 'Loading…', subtitle = 'Please wa
           <div className="pdf-loader-bar" aria-hidden="true"><i /></div>
         </div>
       </div>
-    </div>;
-  }
-  return <div className="action-loader-overlay" role="status" aria-live="assertive" aria-busy="true">
-    <div className="action-loader-box">
-      <span className="loading-spinner md" aria-hidden="true" />
-      <div>
-        <strong>{title}</strong>
-        <span>{subtitle}</span>
+    </div>
+  ) : (
+    <div className="action-loader-overlay" role="status" aria-live="assertive" aria-busy="true">
+      <div className="action-loader-box">
+        <span className="loading-spinner md" aria-hidden="true" />
+        <div>
+          <strong>{title}</strong>
+          <span>{subtitle}</span>
+        </div>
       </div>
     </div>
-  </div>;
+  );
+  if (typeof document === 'undefined') return node;
+  return createPortal(node, document.body);
 }
 
 function ExamQuestionPalette({ total, currentIndex, answers, flagged = {}, onSelect, onFinishRequest = null }) {
@@ -2594,6 +2599,48 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
     });
   }
 
+  async function downloadHistoryAttemptPdf(item) {
+    if (!item?.attemptId || downloadingPdf) return;
+    setDownloadingPdf(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      const data = await request(`/attempts/${encodeURIComponent(item.attemptId)}`);
+      const attemptResult = data.result || item;
+      const attemptReview = data.review || [];
+      const authToken = localStorage.getItem('examly_token') || '';
+      await runResultPdfDownload({
+        result: attemptResult,
+        review: attemptReview,
+        performanceConfig,
+        studentAvatar: includePhotoInPdf && student?.avatarUrl
+          ? {
+              enabled: true,
+              avatarUrl: student.avatarUrl,
+              avatarProxyUrl: `${API}/me/avatar`,
+              authToken
+            }
+          : null,
+        fallback: {
+          studentName: attemptResult?.studentName || student?.name || 'Student',
+          studentEmail: student?.email || '',
+          studentMobile: student?.mobile || '',
+          examName: attemptResult?.examName || item.examName,
+          classNumber: attemptResult?.classNumber || item.classNumber || selectedClass,
+          subject: attemptResult?.subject || item.subject,
+          totalQuestions: attemptResult?.totalQuestions || attemptReview.length,
+          timeTaken: formatDuration(attemptResult?.timeTakenSeconds ?? item.timeTakenSeconds)
+        },
+        setBusy: setDownloadingPdf,
+        setNotice: setActionNotice,
+        setError: msg => { if (msg) setError(msg); }
+      });
+    } catch (err) {
+      setDownloadingPdf(false);
+      setError(err.message || 'Could not download Result PDF.');
+    }
+  }
+
   function goGuestDashboard() {
     setView('selection');
     setAttemptId('');
@@ -3194,6 +3241,7 @@ function App() {
   const [actionError, setActionError] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [includePhotoInPdf, setIncludePhotoInPdf] = useState(false);
+  const [showAccountDrawer, setShowAccountDrawer] = useState(false);
   const [practiceLoading, setPracticeLoading] = useState(false);
   const [view, setView] = useState(() => {
     const token = localStorage.getItem('examly_token');
@@ -3616,6 +3664,48 @@ function App() {
     });
   }
 
+  async function downloadHistoryAttemptPdf(item) {
+    if (!item?.attemptId || downloadingPdf) return;
+    setDownloadingPdf(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      const data = await request(`/attempts/${encodeURIComponent(item.attemptId)}`);
+      const attemptResult = data.result || item;
+      const attemptReview = data.review || [];
+      const authToken = localStorage.getItem('examly_token') || '';
+      await runResultPdfDownload({
+        result: attemptResult,
+        review: attemptReview,
+        performanceConfig,
+        studentAvatar: includePhotoInPdf && student?.avatarUrl
+          ? {
+              enabled: true,
+              avatarUrl: student.avatarUrl,
+              avatarProxyUrl: `${API}/me/avatar`,
+              authToken
+            }
+          : null,
+        fallback: {
+          studentName: attemptResult?.studentName || student?.name || 'Student',
+          studentEmail: student?.email || '',
+          studentMobile: student?.mobile || '',
+          examName: attemptResult?.examName || item.examName,
+          classNumber: attemptResult?.classNumber || item.classNumber || selectedClass,
+          subject: attemptResult?.subject || item.subject,
+          totalQuestions: attemptResult?.totalQuestions || attemptReview.length,
+          timeTaken: formatDuration(attemptResult?.timeTakenSeconds ?? item.timeTakenSeconds)
+        },
+        setBusy: setDownloadingPdf,
+        setNotice: setActionNotice,
+        setError: msg => { if (msg) setError(msg); }
+      });
+    } catch (err) {
+      setDownloadingPdf(false);
+      setError(err.message || 'Could not download Result PDF.');
+    }
+  }
+
   function goBackToDashboard() {
     setView('subjects');
     setAttemptId('');
@@ -3843,7 +3933,7 @@ function App() {
   function logout() {
     localStorage.removeItem('examly_token');
     examStartedAt.current = null;
-    setStudent(null); setShowAuth(false); setShowPublicPlans(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setFlagged({}); setShowSubmitConfirm(false); setResult(null); setReview([]); setLastTimeTaken(null); setIncludePhotoInPdf(false); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
+    setStudent(null); setShowAuth(false); setShowPublicPlans(false); setShowAccountDrawer(false); setPostLoginView(''); setView('subjects'); setAttemptId(''); setExam([]); setExamName(''); setAnswers({}); setFlagged({}); setShowSubmitConfirm(false); setResult(null); setReview([]); setLastTimeTaken(null); setIncludePhotoInPdf(false); setDashboardAnalytics(null); setExamHistory([]); setPreviousIncorrectCount(0); setBookmarks([]); setPracticeQuestions([]); setShowBookmarks(false); setRetakeTarget(null); setReviewingAttemptId(''); setSubscription(null); setAvailablePremiumTests([]); setLockedTest(null); setShowPaymentHistory(false);
   }
 
   const activeStudentQ = student && view === 'exam' ? exam[index] : null;
@@ -4071,6 +4161,7 @@ function App() {
       student={student}
       subscription={subscription}
       onLogout={logout}
+      onOpenAccount={() => setShowAccountDrawer(true)}
       onOpenPlans={() => setView('plans')}
       theme={theme}
       onToggleTheme={toggleTheme}
@@ -4595,6 +4686,32 @@ function App() {
       open={showPaymentHistory}
       request={request}
       onClose={() => setShowPaymentHistory(false)}
+    />
+    <AccountDrawer
+      open={showAccountDrawer}
+      onClose={() => setShowAccountDrawer(false)}
+      student={student}
+      onStudentUpdated={updated => setStudent(prev => ({ ...(prev || {}), ...updated }))}
+      subscription={subscription}
+      examHistory={examHistory}
+      classes={catalogClasses.length ? catalogClasses.filter(c => c.activeStatus).map(c => c.classNumber) : classes}
+      bookmarksCount={bookmarks.length}
+      previousIncorrectCount={previousIncorrectCount}
+      includePhotoInPdf={includePhotoInPdf}
+      onToggleIncludePhoto={setIncludePhotoInPdf}
+      downloadingPdf={downloadingPdf}
+      onDownloadAttemptPdf={downloadHistoryAttemptPdf}
+      onReviewAttempt={reviewAttempt}
+      onOpenPlans={() => setView('plans')}
+      onOpenPaymentHistory={() => setShowPaymentHistory(true)}
+      onOpenPerformance={() => selectAuthenticatedNav('performance')}
+      onOpenBookmarks={() => setShowBookmarks(true)}
+      onStartIncorrectPractice={() => handlePracticeIncorrect({ fromDashboard: true })}
+      onOpenPractice={() => selectAuthenticatedNav('practice-hub')}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      onLogout={logout}
+      request={request}
     />
     <ScrollTopFab />
     {adminModal}
