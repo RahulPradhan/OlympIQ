@@ -3602,6 +3602,8 @@ function App() {
         : null,
       fallback: {
         studentName: student?.name || 'Student',
+        studentEmail: student?.email || '',
+        studentMobile: student?.mobile || '',
         examName,
         classNumber: selectedClass,
         subject,

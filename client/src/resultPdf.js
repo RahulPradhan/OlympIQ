@@ -375,6 +375,8 @@ export function buildResultPdfDocument({
   }
 
   const studentName = toPdfText(result?.studentName || fallback.studentName || 'Student');
+  const studentEmail = toPdfText(result?.studentEmail || fallback.studentEmail || '');
+  const studentMobile = toPdfText(result?.studentMobile || fallback.studentMobile || '');
   const subject = toPdfText(result?.subject || fallback.subject || '-');
   const classNumber = result?.classNumber ?? fallback.classNumber;
   const classLabel = classNumber ? `Class ${classNumber}` : '-';
@@ -426,20 +428,27 @@ export function buildResultPdfDocument({
   doc.setTextColor(70, 104, 118);
   doc.text('STUDENT EXAMINATION PORTAL', textStartX, 65);
 
-  // Top-right contact & session details (+ optional circular profile pic next to them)
+  // Top-right authenticated student contact & session details (+ optional circular profile pic next to them)
   const headerAvatarSize = studentPhotoDataUrl ? 44 : 0;
   const contactRightX = studentPhotoDataUrl
     ? (pageWidth - margin - headerAvatarSize - 12)
     : (pageWidth - margin);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(46, 78, 94);
-  doc.text('rhl.pradhan@gmail.com', contactRightX, 40, { align: 'right' });
-  doc.text('+91 80179 90717', contactRightX, 53, { align: 'right' });
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(13, 148, 136);
-  doc.text(`SOF Olympiad Prep  |  ${classLabel}`, contactRightX, 66, { align: 'right' });
+  const contactTopLines = [];
+  if (studentEmail) contactTopLines.push({ text: studentEmail, bold: false });
+  if (studentMobile) contactTopLines.push({ text: studentMobile, bold: false });
+  if (!contactTopLines.length) contactTopLines.push({ text: 'Guest Practice Report', bold: false });
+  contactTopLines.push({ text: `SOF Olympiad Prep  |  ${classLabel}`, bold: true });
+
+  const startLineY = contactTopLines.length >= 3 ? 40 : 45;
+  contactTopLines.forEach((line, idx) => {
+    const lineY = startLineY + idx * 13;
+    doc.setFont('helvetica', line.bold ? 'bold' : 'normal');
+    doc.setFontSize(8.2);
+    if (line.bold) doc.setTextColor(13, 148, 136);
+    else doc.setTextColor(46, 78, 94);
+    doc.text(line.text, contactRightX, lineY, { align: 'right' });
+  });
 
   if (studentPhotoDataUrl) {
     const avatarX = pageWidth - margin - headerAvatarSize;
