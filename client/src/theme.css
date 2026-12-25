@@ -2655,6 +2655,26 @@ html[data-theme="dark"] .question-dots button.active {
   pointer-events: none;
 }
 
+.portal-navbar.menu-open {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 90;
+  transform: none !important;
+  pointer-events: auto !important;
+}
+
+.portal-navbar-spacer {
+  height: 66px;
+}
+
+@media (max-width: 720px) {
+  .portal-navbar-spacer {
+    height: 60px;
+  }
+}
+
 .portal-navbar-inner {
   max-width: 1260px;
   margin: 0 auto;

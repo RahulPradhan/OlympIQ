@@ -343,7 +343,6 @@ export function PortalTopNav({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [canInstallApp, promptInstallApp] = usePwaInstall();
-  const headerRef = useRef(null);
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -351,18 +350,11 @@ export function PortalTopNav({
 
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
-    const handleOutside = event => {
-      if (headerRef.current && event.target instanceof Node && !headerRef.current.contains(event.target)) {
-        setMobileMenuOpen(false);
-      }
-    };
     const handleKey = event => {
       if (event.key === 'Escape') setMobileMenuOpen(false);
     };
-    document.addEventListener('pointerdown', handleOutside);
     document.addEventListener('keydown', handleKey);
     return () => {
-      document.removeEventListener('pointerdown', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
   }, [mobileMenuOpen]);
@@ -380,7 +372,9 @@ export function PortalTopNav({
   const effectiveHeaderHidden = headerHidden && !mobileMenuOpen;
 
   return (
-    <header ref={headerRef} className={`portal-navbar${headerScrolled ? ' landing-header-scrolled' : ''}${effectiveHeaderHidden ? ' header-hidden' : ''}${mobileMenuOpen ? ' menu-open' : ''}`}>
+    <>
+      {mobileMenuOpen && <div className="portal-navbar-spacer" aria-hidden="true" />}
+      <header className={`portal-navbar${headerScrolled ? ' landing-header-scrolled' : ''}${effectiveHeaderHidden ? ' header-hidden' : ''}${mobileMenuOpen ? ' menu-open' : ''}`}>
       <div className="portal-navbar-inner">
         <button
           type="button"
@@ -515,7 +509,8 @@ export function PortalTopNav({
           </div>
         </div>
       )}
-    </header>
+      </header>
+    </>
   );
 }
 
