@@ -784,7 +784,20 @@ export async function downloadResultPdf({ result, review = [], fallback = {}, lo
     cachedLogoDataUrl ? Promise.resolve(cachedLogoDataUrl) : (logoUrl ? preloadLogoDataUrl(logoUrl) : Promise.resolve(null)),
     loadStudentAvatarDataUrl(studentAvatar)
   ]);
-  const { doc, fileName } = buildResultPdfDocument({ result, review, fallback, logoDataUrl, studentPhotoDataUrl });
+  const letterheadFirstDataUrl = renderLetterheadPageDataUrl('first');
+  const letterheadContDataUrl = renderLetterheadPageDataUrl('cont');
+  if (typeof window !== 'undefined') {
+    await new Promise(resolve => setTimeout(resolve, 16));
+  }
+  const { doc, fileName } = buildResultPdfDocument({
+    result,
+    review,
+    fallback,
+    logoDataUrl,
+    studentPhotoDataUrl,
+    letterheadFirstDataUrl,
+    letterheadContDataUrl
+  });
   const blob = doc.output('blob');
 
   const isIos = typeof navigator !== 'undefined' && (

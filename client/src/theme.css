@@ -9619,6 +9619,163 @@ html[data-theme="dark"] .pdf-photo-optin.is-checked {
   color: #7ee8db;
 }
 
+/* OlympIQ Logo-Themed PDF Preparation Loader */
+.action-loader-overlay.is-branded {
+  background: rgba(15, 50, 70, .42);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+
+.action-loader-box.is-branded-pdf {
+  width: min(390px, calc(100vw - 32px));
+  padding: 22px 22px;
+  border-radius: 22px;
+  border: 1.5px solid rgba(13, 148, 136, .35);
+  background: linear-gradient(155deg, #fafefd 0%, #effaf8 58%, #fffbee 100%);
+  box-shadow: 0 24px 56px rgba(15, 50, 70, .28), inset 0 1px 0 rgba(255, 255, 255, .95);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.pdf-loader-emblem {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.pdf-loader-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: contain;
+  background: #ffffff;
+  box-shadow: 0 3px 10px rgba(15, 50, 70, .14);
+  z-index: 2;
+}
+
+.pdf-loader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(13, 148, 136, .16);
+  border-top-color: #0d9488;
+  border-right-color: #14b8a6;
+  animation: pdfSpinClockwise 1s linear infinite;
+}
+
+.pdf-loader-ring-gold {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-bottom-color: #f59e0b;
+  border-left-color: rgba(245, 158, 11, .45);
+  animation: pdfSpinCounter 1.4s linear infinite;
+}
+
+.pdf-loader-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pdf-loader-brand {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  line-height: 1;
+  margin-bottom: 2px;
+}
+
+.pdf-loader-brand strong {
+  color: #0f3246;
+}
+
+.pdf-loader-brand span {
+  color: #0d9488;
+}
+
+.pdf-loader-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f3246;
+  line-height: 1.25;
+}
+
+.pdf-loader-sub {
+  font-size: 12px;
+  color: #466876;
+  line-height: 1.4;
+}
+
+.pdf-loader-bar {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  margin-top: 7px;
+  border-radius: 999px;
+  background: rgba(15, 50, 70, .1);
+  overflow: hidden;
+}
+
+.pdf-loader-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -45%;
+  width: 55%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0f3246, #0d9488 55%, #f59e0b);
+  animation: pdfShimmerSlide 1.25s ease-in-out infinite;
+}
+
+@keyframes pdfSpinClockwise {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pdfSpinCounter {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes pdfShimmerSlide {
+  0% { left: -55%; }
+  100% { left: 105%; }
+}
+
+html[data-theme="dark"] .action-loader-overlay.is-branded {
+  background: rgba(4, 15, 22, .68);
+}
+
+html[data-theme="dark"] .action-loader-box.is-branded-pdf {
+  border-color: rgba(45, 212, 191, .42);
+  background: linear-gradient(155deg, #0f2c3c 0%, #0b202d 65%, #162933 100%);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, .62);
+}
+
+html[data-theme="dark"] .pdf-loader-brand strong,
+html[data-theme="dark"] .pdf-loader-title {
+  color: #ebf7fa;
+}
+
+html[data-theme="dark"] .pdf-loader-brand span {
+  color: #2dd4bf;
+}
+
+html[data-theme="dark"] .pdf-loader-sub {
+  color: #9dc2d2;
+}
+
+html[data-theme="dark"] .pdf-loader-bar {
+  background: rgba(255, 255, 255, .1);
+}
+
 @media (max-width: 640px) {
   .exam-shortcut-hint {
     display: none;

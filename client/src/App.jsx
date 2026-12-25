@@ -257,8 +257,25 @@ function DataLoaderCard({ title = 'Loading…', subtitle = 'Please wait while we
   </div>;
 }
 
-function ActionLoaderOverlay({ open, title = 'Loading…', subtitle = 'Please wait a moment…' }) {
+function ActionLoaderOverlay({ open, title = 'Loading…', subtitle = 'Please wait a moment…', branded = false }) {
   if (!open) return null;
+  if (branded) {
+    return <div className="action-loader-overlay is-branded" role="status" aria-live="assertive" aria-busy="true">
+      <div className="action-loader-box is-branded-pdf">
+        <div className="pdf-loader-emblem" aria-hidden="true">
+          <span className="pdf-loader-ring" />
+          <span className="pdf-loader-ring-gold" />
+          <img src={olympIqLogo} alt="" className="pdf-loader-logo" />
+        </div>
+        <div className="pdf-loader-copy">
+          <div className="pdf-loader-brand"><strong>Olymp</strong><span>IQ</span></div>
+          <strong className="pdf-loader-title">{title}</strong>
+          <span className="pdf-loader-sub">{subtitle}</span>
+          <div className="pdf-loader-bar" aria-hidden="true"><i /></div>
+        </div>
+      </div>
+    </div>;
+  }
   return <div className="action-loader-overlay" role="status" aria-live="assertive" aria-busy="true">
     <div className="action-loader-box">
       <span className="loading-spinner md" aria-hidden="true" />
@@ -1226,6 +1243,10 @@ async function runResultPdfDownload({ result, review, fallback, performanceConfi
   setNotice('');
   setError?.('');
   try {
+    // Allow React to paint the PDF loader overlay smoothly before synchronous canvas/PDF work
+    if (typeof window !== 'undefined') {
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 45)));
+    }
     const resolvedPerf = resolvePerformance(Number(result?.percentage ?? 0), performanceConfig);
     const outcome = await downloadResultPdf({
       result,
@@ -2904,9 +2925,10 @@ function GuestExam({ classes, classCounts = {}, initialClass = '', initialSubjec
       onClose={() => setShowBookmarks(false)}
     />
     <ActionLoaderOverlay
-      open={Boolean(actionLoader) || retaking}
-      title={actionLoader === 'submitting' ? 'Checking your guest exam…' : 'Loading mock test questions…'}
-      subtitle="Please wait a moment while data loads from the server."
+      open={Boolean(actionLoader) || retaking || downloadingPdf}
+      branded={downloadingPdf}
+      title={downloadingPdf ? 'Preparing your Result PDF…' : actionLoader === 'submitting' ? 'Checking your guest exam…' : 'Loading mock test questions…'}
+      subtitle={downloadingPdf ? 'Crafting OlympIQ letterhead, score summary & answer review…' : 'Please wait a moment while data loads from the server.'}
     />
   </main>;
 }
@@ -4575,19 +4597,22 @@ function App() {
     <ScrollTopFab />
     {adminModal}
     <ActionLoaderOverlay
-      open={startingExam || submitting || Boolean(reviewingAttemptId) || practiceLoading || retaking}
+      open={startingExam || submitting || Boolean(reviewingAttemptId) || practiceLoading || retaking || downloadingPdf}
+      branded={downloadingPdf}
       title={
-        submitting
-          ? 'Checking & saving your exam…'
-          : reviewingAttemptId
-            ? 'Loading exam result & review…'
-            : practiceLoading
-              ? 'Loading practice questions…'
-              : retaking
-                ? 'Preparing a fresh exam attempt…'
-                : 'Loading mock test questions…'
+        downloadingPdf
+          ? 'Preparing your Result PDF…'
+          : submitting
+            ? 'Checking & saving your exam…'
+            : reviewingAttemptId
+              ? 'Loading exam result & review…'
+              : practiceLoading
+                ? 'Loading practice questions…'
+                : retaking
+                  ? 'Preparing a fresh exam attempt…'
+                  : 'Loading mock test questions…'
       }
-      subtitle="Please wait a moment while data loads from the server."
+      subtitle={downloadingPdf ? 'Crafting OlympIQ letterhead, score summary & answer review…' : 'Please wait a moment while data loads from the server.'}
     />
   </main>;
 }
